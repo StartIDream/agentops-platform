@@ -1,0 +1,47 @@
+import express from 'express';
+import cors from 'cors';
+import { authMiddleware } from './middleware/auth.js';
+import { authRouter } from './routes/auth.js';
+import { agentsRouter } from './routes/agents.js';
+import { conversationsRouter } from './routes/conversations.js';
+import { tracesRouter } from './routes/traces.js';
+import { toolsRouter } from './routes/tools.js';
+import { mcpRouter } from './routes/mcp.js';
+import { reviewRouter } from './routes/review.js';
+import { ragRouter } from './routes/rag.js';
+import { evalRouter } from './routes/eval.js';
+import { guardrailRouter } from './routes/guardrail.js';
+import { ApiError } from './types/index.js';
+import { fail, ok } from './utils/response.js';
+
+export function createApp() {
+  const app = express();
+  app.use(cors());
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/health', (_req, res) => {
+    ok(res, { status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  app.use('/api/v1/auth', authRouter);
+  app.use(authMiddleware);
+  app.use('/api/v1/agents', agentsRouter);
+  app.use('/api/v1/conversations', conversationsRouter);
+  app.use('/api/v1/traces', tracesRouter);
+  app.use('/api/v1/tools', toolsRouter);
+  app.use('/api/v1/mcp', mcpRouter);
+  app.use('/api/v1/review', reviewRouter);
+  app.use('/api/v1/rag', ragRouter);
+  app.use('/api/v1/eval', evalRouter);
+  app.use('/api/v1/guardrail', guardrailRouter);
+
+  app.use((_req, res) => fail(res, 40002, 404, '接口不存在'));
+
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err instanceof ApiError) return fail(res, err.code, err.httpStatus, err.message);
+    console.error('[error]', err);
+    fail(res, 50001, 500, '服务内部错误');
+  });
+
+  return app;
+}

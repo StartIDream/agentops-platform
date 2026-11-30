@@ -1,0 +1,25 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 运行时数据（含真实对话、上传文档、SQLite 数据库，严禁提交）
+data/
+server/data/
+*.db
+*.db-shm
+*.db-wal
+
+# 环境与密钥
+.env
+.env.local
+.env.*.local
+
+# 日志与系统文件
+*.log
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
