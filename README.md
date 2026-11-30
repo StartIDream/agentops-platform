@@ -1,9 +1,60 @@
-# AgentOps Platform — D1-D11 + D13 可运行版本
+# AgentOps Platform
 
-基于 Express + SQLite + React 18 + TDesign 的 Agent 应用开发平台：
-**ReAct 运行时 → 流式对话（SSE）→ 工具调用 / 人工确认 → RAG 混合检索与引用溯源 → Trace 瀑布图与回放 → LLM-as-Judge 自动评测与 CI 门禁 → 输入/输出双向安全护栏**。
+[![CI](https://github.com/StartIDream/agentops-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/StartIDream/agentops-platform/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+
+一个**可运行、可观测、可评测**的 Agent 应用开发平台。从零实现 ReAct 运行时、工具执行链、RAG 混合检索、全链路 Trace 与安全护栏，并配套 LLM-as-Judge 自动评测与 CI 门禁。
+
+**技术栈**：Express · TypeScript · SQLite · React 18 · TDesign · Vite · Docker Compose
 
 > 完整设计方案、接口规范与数据库说明见 [`docs/`](./docs/)。
+
+---
+
+## 项目亮点（简历视角）
+
+| 能力 | 关键实现 |
+|---|---|
+| **Agent 运行时** | 手写 ReAct 主循环（多轮工具调用/中止/步数上限），ContextBuilder 组装上下文，LLM 流式输出 + SSE 事件流；无 API Key 时自动降级 Mock，开箱即跑 |
+| **工具系统** | JSON Schema 参数校验 → 白名单 → 幂等键 → 敏感操作人工确认 → 超时 → 审计落库；兼容 MCP JSON-RPC 与失败降级 |
+| **RAG 混合检索** | 文档解析分块 → BM25 + 向量检索 → RRF 融合 → Rerank → 低置信度兜底 → 回答引用溯源（黄金问句 Recall@3 = 100%） |
+| **安全护栏** | Prompt 注入正则 + LLM 双层检测、PII 脱敏、DFA 敏感词、工具越权、输入/输出双向检查、全量事件审计 |
+| **可观测性** | TraceID + AsyncLocalStorage 推导 Span 父子树、瀑布图与逐步回放、P50/P95/P99、token 成本归因 |
+| **自动评测** | 黄金测试集 + 批量运行器 + LLM-as-Judge 四维打分 + A/B 回归对比 + Markdown 报告 + CI 门禁 |
+
+## 架构
+
+```mermaid
+flowchart TB
+    U[用户 / 浏览器] --> W[React 18 + TDesign<br/>SSE 流式渲染]
+    W -->|POST /messages| A[Express API]
+    A --> G1[输入护栏<br/>注入检测 · PII · 敏感词]
+    G1 -->|脱敏后文本| R[AgentRuntime<br/>ReAct 主循环]
+    R --> C[ContextBuilder<br/>历史消息 + 摘要]
+    R --> K[RAG 混合检索<br/>BM25 + 向量 + RRF + Rerank]
+    R --> L[LLMClient<br/>流式 / Function Calling]
+    L -->|tool_calls| T[ToolExecutor<br/>校验·幂等·人工确认·超时]
+    T -->|tool_result| R
+    L -->|最终回答| G2[输出护栏<br/>脱敏 · 泄露拦截]
+    G2 --> DB[(SQLite<br/>消息 / Trace / 审计 / 评测)]
+    R -.->|Span 上报| TR[TraceService<br/>瀑布图 · 回放]
+    DB -.-> EV[EvalService<br/>LLM-as-Judge · CI 门禁]
+    TR -.-> W
+```
+
+## 目录
+
+- [一、快速启动（本地模式，无需 Docker）](#一快速启动本地模式无需-docker)
+- [二、Docker 部署（已在本机验证）](#二docker-部署已在本机验证)
+- [三、LLM 模式](#三llm-模式)
+- [四、已实现功能](#四已实现功能d1-d11--d13)
+- [五、演示账号与调试入口](#五演示账号与调试入口)
+- [六、常见问题](#六常见问题)
 
 ---
 
