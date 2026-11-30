@@ -31,6 +31,20 @@
 > **实现方式**：GitHub Pages 只能托管静态文件，因此演示版在 `VITE_DEMO_MODE=1` 时装载一层 `fetch` 拦截（`web/src/demo/`），用内置数据集响应 `/api/v1/*`，并用 `ReadableStream` 复刻 SSE 事件流。
 > 也就是说：**界面与交互是真实的，数据是内置的**。要跑真实 LLM、真实 SQLite 落库与真实评测，请按下方「快速启动」在本地启动后端。
 
+### 部署自己的演示站
+
+仓库已内置 `.github/workflows/pages.yml`，推送到 `main` 会自动以演示模式构建并发布。
+
+首次使用需手动开通一次：**Settings → Pages → Source** 选择 **GitHub Actions**（GitHub 不允许 workflow 用内置 token 自助创建 Pages 站点），开通后重新运行该工作流即可。之后每次改动 `web/` 都会自动重新部署。
+
+本地验证演示包：
+
+```bash
+cd web
+VITE_DEMO_MODE=1 VITE_BASE=/agentops-platform/ npm run build
+npx vite preview --port 4173     # 打开 http://localhost:4173/agentops-platform/
+```
+
 ---
 
 ## 项目亮点
