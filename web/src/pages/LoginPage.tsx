@@ -32,7 +32,11 @@ export default function LoginPage() {
           <label>密码</label>
           <Input type="password" value={password} onChange={(v) => setPassword(String(v))} placeholder="demo123" />
           <Button theme="primary" block loading={loading} onClick={handleLogin}>登录</Button>
-          <p className="login-hint">演示账号：demo / demo123</p>
+          <p className="login-hint">
+            {import.meta.env.VITE_DEMO_MODE === '1'
+              ? '在线演示版 · 任意账号密码均可登录，界面数据由前端内置，非真实后端'
+              : '演示账号：demo / demo123'}
+          </p>
         </div>
       </Card>
     </div>

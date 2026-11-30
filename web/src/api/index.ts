@@ -108,7 +108,11 @@ export const api = {
   listEvalRuns: (datasetId?: string) => request<import('../types').EvalRun[]>(`/eval/runs${datasetId ? `?datasetId=${datasetId}` : ''}`),
   getEvalRun: (id: string) => request<import('../types').EvalRun>(`/eval/runs/${id}`),
   getEvalResults: (id: string) => request<import('../types').EvalResult[]>(`/eval/runs/${id}/results`),
-  getEvalReportUrl: (id: string) => `/api/v1/eval/runs/${id}/report`,
+  // 演示模式下没有后端，指向随站点一起发布的静态报告
+  getEvalReportUrl: (id: string) =>
+    import.meta.env.VITE_DEMO_MODE === '1'
+      ? `${import.meta.env.BASE_URL}demo/eval-report.md`
+      : `/api/v1/eval/runs/${id}/report`,
   compareEvalRuns: (runA: string, runB: string) => request<import('../types').EvalCompare>('/eval/compare', {
     method: 'POST', body: JSON.stringify({ runA, runB }),
   }),

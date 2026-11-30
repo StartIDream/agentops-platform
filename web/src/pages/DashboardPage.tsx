@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Tag } from 'tdesign-react';
 import { api } from '../api';
+import type { TraceMetrics } from '../types';
 
 interface Trace {
   id: string;
@@ -14,16 +15,33 @@ interface Trace {
 
 export default function DashboardPage() {
   const [traces, setTraces] = useState<Trace[]>([]);
+  const [metrics, setMetrics] = useState<TraceMetrics | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
     api.listTraces().then((res) => setTraces(res.list)).catch(() => {});
+    // 指标卡走聚合接口，与链路追踪页保持同一口径
+    api.getTraceMetrics(7).then(setMetrics).catch(() => {});
   }, []);
 
   const success = traces.filter((t) => t.status === 'success').length;
   const avgLatency = traces.length
     ? Math.round(traces.reduce((s, t) => s + t.total_latency_ms, 0) / traces.length) : 0;
   const totalTokens = traces.reduce((s, t) => s + t.token_prompt + t.token_completion, 0);
+
+  const cards = metrics
+    ? {
+        requests: String(metrics.requestCount),
+        successRate: `${(metrics.successRate * 100).toFixed(1)}%`,
+        latency: String(metrics.latency.avg),
+        tokens: (metrics.tokens.prompt + metrics.tokens.completion).toLocaleString(),
+      }
+    : {
+        requests: String(traces.length),
+        successRate: traces.length ? `${((success / traces.length) * 100).toFixed(1)}%` : '0',
+        latency: String(avgLatency),
+        tokens: totalTokens.toLocaleString(),
+      };
 
   return (
     <div className="page-container">
@@ -36,10 +54,10 @@ export default function DashboardPage() {
       </header>
 
       <div className="metric-grid">
-        <Card title="总请求数"><div className="metric-value">{traces.length}</div></Card>
-        <Card title="成功率"><div className="metric-value">{traces.length ? ((success / traces.length) * 100).toFixed(1) : '0'}%</div></Card>
-        <Card title="平均延迟"><div className="metric-value">{avgLatency}<small>ms</small></div></Card>
-        <Card title="总 Token"><div className="metric-value">{totalTokens.toLocaleString()}</div></Card>
+        <Card title="总请求数"><div className="metric-value">{cards.requests}</div></Card>
+        <Card title="成功率"><div className="metric-value">{cards.successRate}</div></Card>
+        <Card title="平均延迟"><div className="metric-value">{cards.latency}<small>ms</small></div></Card>
+        <Card title="总 Token"><div className="metric-value">{cards.tokens}</div></Card>
       </div>
 
       <Card title="最近 Trace" style={{ marginTop: 20 }}>
