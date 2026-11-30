@@ -47,8 +47,30 @@ flowchart TB
     TR -.-> W
 ```
 
+## 界面预览
+
+![对话页：ReAct 工具调用与实时执行过程](docs/screenshots/01-chat.png)
+
+> 提问「我的订单 202411001 到哪了？」→ `query_order` 工具调用 → 订单数据回填 → 流式生成回答；右侧执行过程面板同步列出每一条 SSE 事件（`trace` / `tool_call` / `tool_result` / `token` / `done`）。
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/02-tools.png" alt="工具系统"/><br/><sub><b>工具系统</b>：注册表、参数 Schema、幂等键与人工确认</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/07-knowledge.png" alt="RAG 混合检索"/><br/><sub><b>RAG 混合检索</b>：BM25 + 向量 + RRF + Rerank 各阶段得分与分块溯源</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/04-trace.png" alt="Trace 瀑布图"/><br/><sub><b>全链路追踪</b>：Span 瀑布图、关键路径、P95 延迟与成本归因</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/03-guardrail.png" alt="安全护栏"/><br/><sub><b>安全护栏</b>：规则开关、测试台与安全事件审计</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/05-eval.png" alt="自动评测"/><br/><sub><b>自动评测</b>：黄金测试集、用例管理与 LLM-as-Judge 门禁</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/06-dashboard.png" alt="数据看板"/><br/><sub><b>数据看板</b>：基于真实 Trace 的运行时指标</sub></td>
+  </tr>
+</table>
+
 ## 目录
 
+- [界面预览](#界面预览)
 - [一、快速启动（本地模式，无需 Docker）](#一快速启动本地模式无需-docker)
 - [二、Docker 部署（已在本机验证）](#二docker-部署已在本机验证)
 - [三、LLM 模式](#三llm-模式)
