@@ -2,6 +2,10 @@ name: Deploy Demo to Pages
 
 # 把前端以「演示模式」构建后发布到 GitHub Pages：
 # 纯静态托管，接口数据由 web/src/demo 内置数据集提供，不需要后端。
+#
+# 前置条件：仓库 Settings → Pages → Build and deployment → Source 选择
+# 「GitHub Actions」。若仍是「Deploy from a branch」，configure-pages 会
+# 因内置 token 无权建站而失败。
 on:
   push:
     branches: [main]
