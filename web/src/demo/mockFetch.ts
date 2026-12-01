@@ -10,11 +10,11 @@
  * 不替代真实后端；真实运行请按 README 启动 server。
  */
 import {
-  agent, agents, buildReplaySteps, buildRetrieveResult, buildTraceDetail, chunks, conversations,
+  agent, agents, buildReplaySteps, buildRetrieveResult, buildTraceDetail, buildTraceMetrics, chunks, conversations,
   demoGuardrailCheck, documents, evalCases, evalCompare, evalDatasets, evalResults, evalRuns,
   guardrailConfig, guardrailEvents, guardrailStats, knowledgeBases, mcpServers,
   messagesByConversation, ragConfig, reviews, toolExecutions, tools,
-  traceMetrics, traces, type MessageRowLike,
+  traces, type MessageRowLike,
 } from './dataset';
 
 const LATENCY = Number(import.meta.env.VITE_DEMO_SPEED ?? 1);
@@ -407,7 +407,10 @@ function handle(pathname: string, method: string, body: unknown, url: URL, signa
   }
 
   /* Trace */
-  if (p === '/traces/metrics' && m === 'GET') return ok(traceMetrics);
+  if (p === '/traces/metrics' && m === 'GET') {
+    // 演示模式下新发的消息也会写进 store，指标跟着实时变化
+    return ok(buildTraceMetrics(store.traces, store.toolExecutions));
+  }
   if (p === '/traces' && m === 'GET') {
     const convId = url.searchParams.get('conversationId');
     const limit = Number(url.searchParams.get('limit') ?? 50);
