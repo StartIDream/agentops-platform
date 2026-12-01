@@ -10,11 +10,11 @@
  * 不替代真实后端；真实运行请按 README 启动 server。
  */
 import {
-  agent, agents, buildRetrieveResult, chunks, conversations, demoGuardrailCheck,
-  documents, evalCases, evalCompare, evalDatasets, evalResults, evalRuns,
+  agent, agents, buildReplaySteps, buildRetrieveResult, buildTraceDetail, chunks, conversations,
+  demoGuardrailCheck, documents, evalCases, evalCompare, evalDatasets, evalResults, evalRuns,
   guardrailConfig, guardrailEvents, guardrailStats, knowledgeBases, mcpServers,
-  messagesByConversation, ragConfig, replaySteps, reviews, toolExecutions, tools,
-  traceDetail, traceMetrics, traces, type MessageRowLike,
+  messagesByConversation, ragConfig, reviews, toolExecutions, tools,
+  traceMetrics, traces, type MessageRowLike,
 } from './dataset';
 
 const LATENCY = Number(import.meta.env.VITE_DEMO_SPEED ?? 1);
@@ -356,10 +356,8 @@ function sseResponse(steps: SseStep[], signal?: AbortSignal | null): Response {
 
 /* -------------------------------------------------------------- 路由匹配 */
 
-function traceDetailFor(id: string) {
-  if (id === traceDetail.trace.id) return traceDetail;
-  const found = store.traces.find((t) => t.id === id) ?? store.traces[0];
-  return { ...traceDetail, trace: found };
+function findTrace(id: string) {
+  return store.traces.find((t) => t.id === id) ?? store.traces[0];
 }
 
 function handle(pathname: string, method: string, body: unknown, url: URL, signal?: AbortSignal | null): Response | null {
@@ -417,9 +415,9 @@ function handle(pathname: string, method: string, body: unknown, url: URL, signa
     return ok({ list, total: list.length, hasMore: false });
   }
   const traceReplay = p.match(/^\/traces\/([^/]+)\/replay$/);
-  if (traceReplay) return ok(replaySteps);
+  if (traceReplay) return ok(buildReplaySteps(findTrace(traceReplay[1])));
   const traceOne = p.match(/^\/traces\/([^/]+)$/);
-  if (traceOne) return ok(traceDetailFor(traceOne[1]));
+  if (traceOne) return ok(buildTraceDetail(findTrace(traceOne[1])));
 
   /* 工具 */
   if (p === '/tools/executions/all' && m === 'GET') return ok({ list: store.toolExecutions });
