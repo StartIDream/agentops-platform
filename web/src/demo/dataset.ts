@@ -540,7 +540,11 @@ const traceSpansById: Record<string, SpanNode[]> = {
           input: { query: '会员权益', topK: 3 },
           output: { chunks: 2, top: '会员体系.md#权益' },
         }),
-        span('a6_llm1', 'llm.call#1', 'llm', 320, 1980, {
+        span('a6_memory', 'memory.recall', 'memory', 306, 60, {
+          input: { userId: 'u_demo_1001', keys: ['tier', 'points'] },
+          output: { tier: 'gold', points: 2680, freeShippingThreshold: 99 },
+        }),
+        span('a6_llm1', 'llm.call#1', 'llm', 380, 1920, {
           input: { messages: 4, tools: 3 },
           output: { decision: 'final_answer' },
           tokenPrompt: 1180, tokenCompletion: 118,
