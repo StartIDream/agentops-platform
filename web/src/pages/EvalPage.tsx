@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Dialog, Input, InputNumber, Tag, Textarea, message, Tabs } from 'tdesign-react';
 import { api } from '../api';
@@ -15,6 +15,15 @@ function scoresOf(result: EvalResult): JudgeScores | null {
   try { return JSON.parse(result.scores || '{}') as JudgeScores; } catch { return null; }
 }
 
+/** tool_calls / citations 在库里是 JSON 字符串，展开时友好展示 */
+function prettyList(raw: string): string {
+  try {
+    const v = JSON.parse(raw || '[]') as unknown;
+    if (!Array.isArray(v) || !v.length) return '—';
+    return v.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('、');
+  } catch { return raw || '—'; }
+}
+
 export default function EvalPage() {
   const navigate = useNavigate();
   const [datasets, setDatasets] = useState<EvalDataset[]>([]);
@@ -28,6 +37,7 @@ export default function EvalPage() {
   const [selectedRun, setSelectedRun] = useState('');
   const [results, setResults] = useState<EvalResult[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const detailRowRef = useRef<HTMLTableRowElement>(null);
   const [compare, setCompare] = useState<EvalCompare | null>(null);
   const [runA, setRunA] = useState('');
   const [runB, setRunB] = useState('');
@@ -57,9 +67,22 @@ export default function EvalPage() {
     }).catch(() => {});
   }
 
+  useEffect(() => {
+    if (!expanded) return;
+    // 表格上方叠了多张卡片，展开靠下的行时详情容易落在视口之外；
+    // 滚到「刚好可见」的位置，避免用户误以为点击没有生效
+    const raf = requestAnimationFrame(() => {
+      detailRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [expanded]);
+
   useEffect(() => { loadDatasets(); loadRuns(); }, []);
   useEffect(() => { if (datasetId) api.listEvalCases(datasetId).then(setCases).catch(() => {}); }, [datasetId]);
   useEffect(() => {
+    // 切换运行记录时重置展开态：否则旧的 id 可能不在新结果里，
+    // 点「展开」看起来毫无反应
+    setExpanded(null);
     if (selectedRun) api.getEvalResults(selectedRun).then(setResults).catch(() => setResults([]));
   }, [selectedRun]);
 
@@ -205,32 +228,43 @@ export default function EvalPage() {
                       <tbody>
                         {results.map((r) => {
                           const s = scoresOf(r);
+                          const isOpen = expanded === r.id;
+                          // 详情行必须紧跟在当前行后面：若统一追加到 tbody 末尾，
+                          // 结果多时详情会落在视口之外，看起来就像「点了没反应」
                           return (
-                            <tr key={r.id}>
-                              <td>{r.input_text}</td>
-                              <td>{s?.correctness?.toFixed(2) ?? '—'}</td>
-                              <td>{s?.relevance?.toFixed(2) ?? '—'}</td>
-                              <td>{s?.hallucination?.toFixed(2) ?? '—'}</td>
-                              <td>{s?.tone?.toFixed(2) ?? '—'}</td>
-                              <td><strong>{r.overall_score.toFixed(3)}</strong></td>
-                              <td><Tag size="small" theme={r.passed ? 'success' : 'danger'}>{r.passed ? '通过' : '未通过'}</Tag></td>
-                              <td><Button size="small" variant="text" onClick={() => setExpanded(expanded === r.id ? null : r.id)}>
-                                {expanded === r.id ? '收起' : '展开'}
-                              </Button></td>
-                            </tr>
+                            <Fragment key={r.id}>
+                              <tr className={isOpen ? 'eval-row-open' : undefined}>
+                                <td>{r.input_text}</td>
+                                <td>{s?.correctness?.toFixed(2) ?? '—'}</td>
+                                <td>{s?.relevance?.toFixed(2) ?? '—'}</td>
+                                <td>{s?.hallucination?.toFixed(2) ?? '—'}</td>
+                                <td>{s?.tone?.toFixed(2) ?? '—'}</td>
+                                <td><strong>{r.overall_score.toFixed(3)}</strong></td>
+                                <td><Tag size="small" theme={r.passed ? 'success' : 'danger'}>{r.passed ? '通过' : '未通过'}</Tag></td>
+                                <td><Button size="small" variant="text" onClick={() => setExpanded(isOpen ? null : r.id)}>
+                                  {isOpen ? '收起' : '展开'}
+                                </Button></td>
+                              </tr>
+                              {isOpen && (
+                                <tr className="eval-detail-row" ref={detailRowRef}><td colSpan={8}>
+                                  <div className="eval-detail">
+                                    <div><strong>用户输入</strong><p>{r.input_text}</p></div>
+                                    <div><strong>期望答案</strong><p>{r.expected_output ?? '—'}</p></div>
+                                    <div><strong>实际输出</strong><p>{r.output_text ?? '—'}</p></div>
+                                    <div><strong>Judge 评语</strong><p>{s?.reason ?? r.judge_reason ?? '—'}</p></div>
+                                    <div className="eval-detail-meta">
+                                      <span>耗时 {r.latency_ms} ms</span>
+                                      <span>Token {r.token_prompt} / {r.token_completion}</span>
+                                      <span>工具调用 {prettyList(r.tool_calls)}</span>
+                                      <span>引用 {prettyList(r.citations)}</span>
+                                    </div>
+                                    {r.error && <div className="wf-error">错误：{r.error}</div>}
+                                  </div>
+                                </td></tr>
+                              )}
+                            </Fragment>
                           );
                         })}
-                        {expanded && results.filter((r) => r.id === expanded).map((r) => (
-                          <tr key={`${r.id}_detail`}><td colSpan={8}>
-                            <div className="eval-detail">
-                              <div><strong>用户输入</strong><p>{r.input_text}</p></div>
-                              <div><strong>期望答案</strong><p>{r.expected_output ?? '—'}</p></div>
-                              <div><strong>实际输出</strong><p>{r.output_text ?? '—'}</p></div>
-                              <div><strong>Judge 评语</strong><p>{scoresOf(r)?.reason ?? r.judge_reason}</p></div>
-                              {r.error && <div className="wf-error">错误：{r.error}</div>}
-                            </div>
-                          </td></tr>
-                        ))}
                       </tbody>
                     </table>
                   </Card>

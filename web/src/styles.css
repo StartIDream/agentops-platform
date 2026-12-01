@@ -214,8 +214,13 @@ body {
 .eval-metric span { color: #646a73; }
 .eval-metric strong { color: #0052d9; }
 .eval-table td { font-size: 12px; }
-.eval-detail { display: flex; flex-direction: column; gap: 10px; background: #f7f8fa; padding: 12px; border-radius: 6px; }
+.eval-table .eval-row-open td { background: #eef3ff; }
+.eval-table .eval-detail-row td { padding: 0; border-bottom: 1px solid #c9d6f5; }
+.eval-detail { display: flex; flex-direction: column; gap: 10px; background: #f7f8fa; padding: 12px; border-radius: 6px; animation: eval-detail-in 0.18s ease-out; }
 .eval-detail p { margin: 4px 0 0; font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-all; }
+.eval-detail-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: #646a73; }
+.eval-detail-meta span { background: #fff; border: 1px solid #e5e6eb; border-radius: 4px; padding: 3px 8px; }
+@keyframes eval-detail-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (max-width: 1100px) { .eval-result-layout { grid-template-columns: 1fr; } }
 
 /* D13 安全护栏 */
