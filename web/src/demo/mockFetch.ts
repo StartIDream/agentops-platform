@@ -31,6 +31,10 @@ const store = {
   ragConfig: structuredClone(ragConfig),
   reviews: [...reviews],
   mcpServers: [...mcpServers],
+  // 工具与执行记录需要支持演示模式下的增删改，必须持有可写副本；
+  // 直接返回 dataset 常量会导致 PATCH 后再次 GET 仍是旧值（开关回弹）。
+  tools: tools.map((t) => ({ ...t })),
+  toolExecutions: toolExecutions.map((e) => ({ ...e })),
 };
 
 const seq = (() => {
@@ -418,28 +422,82 @@ function handle(pathname: string, method: string, body: unknown, url: URL, signa
   if (traceOne) return ok(traceDetailFor(traceOne[1]));
 
   /* 工具 */
-  if (p === '/tools/executions/all' && m === 'GET') return ok({ list: toolExecutions });
-  if (p === '/tools' && m === 'GET') return ok(tools);
+  if (p === '/tools/executions/all' && m === 'GET') return ok({ list: store.toolExecutions });
+  if (p === '/tools' && m === 'GET') return ok(store.tools);
   if (p === '/tools' && m === 'POST') {
-    const b = body as { name?: string };
-    return ok({ id: `tool_demo_${seq()}`, name: b?.name ?? 'new_tool' });
+    const b = (body ?? {}) as {
+      name?: string; displayName?: string; description?: string;
+      schemaJson?: unknown; timeoutMs?: number; requireConfirmation?: boolean;
+    };
+    const row = {
+      ...store.tools[0],
+      id: `tool_demo_${seq()}`,
+      name: b.name ?? 'new_tool',
+      display_name: b.displayName ?? b.name ?? '新工具',
+      description: b.description ?? '',
+      schema_json: typeof b.schemaJson === 'string'
+        ? b.schemaJson : JSON.stringify(b.schemaJson ?? { type: 'object', properties: {} }),
+      timeout_ms: b.timeoutMs ?? 8000,
+      require_confirmation: b.requireConfirmation ? 1 : 0,
+      enabled: 1,
+      created_at: new Date().toISOString(),
+    };
+    store.tools.push(row);
+    return ok({ id: row.id, name: row.name });
   }
   const toolTest = p.match(/^\/tools\/([^/]+)\/test$/);
   if (toolTest) {
-    const t = tools.find((x) => x.id === toolTest[1]) ?? tools[0];
+    const t = store.tools.find((x) => x.id === toolTest[1]) ?? store.tools[0];
+    const result = t.name === 'query_order'
+      ? { order_id: '202411001', status: 'shipped', current_node: '杭州转运中心', carrier: '顺丰速运', estimated_arrival: '2026-12-01' }
+      : t.name === 'apply_refund'
+        ? { refund_id: 'RF20261130002', status: 'reviewing', eta_days: '1-3' }
+        : { hits: 3, top: '退款审核通过后 1-3 个工作日到账' };
+    const b = (body ?? {}) as { arguments?: unknown };
+    const row = {
+      id: `exec_demo_${seq()}`,
+      tool_name: t.name,
+      arguments: JSON.stringify(b.arguments ?? {}),
+      result: JSON.stringify(result),
+      status: 'success',
+      error: null as string | null,
+      latency_ms: 200 + Math.floor(Math.random() * 300),
+      created_at: new Date().toISOString(),
+    };
+    store.toolExecutions.unshift(row);
     return ok({
-      executionId: `exec_demo_${seq()}`,
+      executionId: row.id,
       toolName: t.name,
       status: 'success',
-      result: t.name === 'query_order'
-        ? { order_id: '202411001', status: 'shipped', current_node: '杭州转运中心', carrier: '顺丰速运', estimated_arrival: '2026-12-01' }
-        : t.name === 'apply_refund'
-          ? { refund_id: 'RF20261130002', status: 'reviewing', eta_days: '1-3' }
-          : { hits: 3, top: '退款审核通过后 1-3 个工作日到账' },
+      result,
     });
   }
   const toolOne = p.match(/^\/tools\/([^/]+)$/);
-  if (toolOne) return ok({ updated: true });
+  if (toolOne) {
+    const idx = store.tools.findIndex((t) => t.id === toolOne[1]);
+    if (idx < 0) return ok({ updated: false, deleted: false });
+    if (m === 'DELETE') {
+      store.tools.splice(idx, 1);
+      return ok({ deleted: true });
+    }
+    if (m === 'GET') return ok(store.tools[idx]);
+    if (m === 'PATCH' && body) {
+      const b = body as Record<string, unknown>;
+      const patch: Record<string, unknown> = {};
+      if (b.enabled !== undefined) patch.enabled = b.enabled ? 1 : 0;
+      if (b.displayName !== undefined) patch.display_name = String(b.displayName);
+      if (b.description !== undefined) patch.description = String(b.description);
+      if (b.endpoint !== undefined) patch.endpoint = b.endpoint === null ? null : String(b.endpoint);
+      if (b.timeoutMs !== undefined) patch.timeout_ms = Number(b.timeoutMs);
+      if (b.requireConfirmation !== undefined) patch.require_confirmation = b.requireConfirmation ? 1 : 0;
+      if (b.schemaJson !== undefined) {
+        patch.schema_json = typeof b.schemaJson === 'string' ? b.schemaJson : JSON.stringify(b.schemaJson);
+      }
+      Object.assign(store.tools[idx], patch);
+      return ok(store.tools[idx]);
+    }
+    return ok({ updated: true });
+  }
 
   /* MCP */
   if (p === '/mcp/servers' && m === 'GET') return ok(store.mcpServers);

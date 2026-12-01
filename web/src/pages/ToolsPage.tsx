@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Dialog, Tag, Textarea, message, Switch } from 'tdesign-react';
 import { api } from '../api';
@@ -18,6 +18,15 @@ export default function ToolsPage() {
   const [testArgs, setTestArgs] = useState('{}');
   const [testResult, setTestResult] = useState<unknown>(null);
   const [testing, setTesting] = useState(false);
+  const [savingIds, setSavingIds] = useState<string[]>([]);
+  const pendingRef = useRef(new Set<string>());
+
+  /** 同一时刻只保留一条提示，避免快速切换时提示层层堆叠 */
+  function notify(text: string, isError = false) {
+    message.closeAll();
+    if (isError) message.error(text);
+    else message.success(text, 1500);
+  }
 
   function load() {
     api.listTools().then(setTools).catch((e) => message.error(e.message));
@@ -26,9 +35,24 @@ export default function ToolsPage() {
   useEffect(() => { load(); }, []);
 
   async function toggleEnabled(tool: ToolRecord, enabled: boolean) {
-    await api.updateTool(tool.id, { enabled });
-    message.success(enabled ? '工具已启用' : '工具已停用');
-    load();
+    // 用 ref 同步判断，避免同一工具的并发请求互相覆盖
+    if (pendingRef.current.has(tool.id)) return;
+    pendingRef.current.add(tool.id);
+    setSavingIds(Array.from(pendingRef.current));
+    const snapshot = tools;
+    // 乐观更新：开关与标签立即响应，不等接口返回
+    setTools((list) => list.map((t) => (t.id === tool.id ? { ...t, enabled: enabled ? 1 : 0 } : t)));
+    try {
+      await api.updateTool(tool.id, { enabled });
+      notify(enabled ? '工具已启用' : '工具已停用');
+      load();
+    } catch (e) {
+      setTools(snapshot);
+      notify((e as Error).message, true);
+    } finally {
+      pendingRef.current.delete(tool.id);
+      setSavingIds(Array.from(pendingRef.current));
+    }
   }
 
   async function runTest() {
@@ -89,7 +113,11 @@ export default function ToolsPage() {
                   </div>
                   <div className="tool-actions">
                     <Button size="small" variant="outline" onClick={() => openTest(tool)}>测试运行</Button>
-                    <Switch value={!!tool.enabled} onChange={(v) => toggleEnabled(tool, !!v)} />
+                    <Switch
+                      value={!!tool.enabled}
+                      loading={savingIds.includes(tool.id)}
+                      onChange={(v) => toggleEnabled(tool, !!v)}
+                    />
                   </div>
                 </div>
               </Card>
