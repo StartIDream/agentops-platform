@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { nanoid } from 'nanoid';
-import { db } from '../../db/client.js';
 import { config } from '../../config/index.js';
+import { governanceRepository } from '../../db/repositories/GovernanceRepository.js';
 
 export type ReviewDecision = 'approved' | 'rejected';
 
@@ -35,11 +35,17 @@ export class ReviewService extends EventEmitter {
     payload: unknown;
   }): string {
     const id = `rv_${nanoid(12)}`;
-    db.prepare(`INSERT INTO review_queue
-      (id, tenant_id, conversation_id, message_id, trace_id, type, risk_level, title, payload, status, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`)
-      .run(id, input.tenantId, input.conversationId ?? null, input.messageId ?? null,
-        input.traceId ?? null, input.type, input.riskLevel, input.title, JSON.stringify(input.payload));
+    governanceRepository.createReview({
+      id,
+      tenantId: input.tenantId,
+      conversationId: input.conversationId ?? null,
+      messageId: input.messageId ?? null,
+      traceId: input.traceId ?? null,
+      type: input.type,
+      riskLevel: input.riskLevel,
+      title: input.title,
+      payload: JSON.stringify(input.payload),
+    });
     return id;
   }
 
@@ -59,8 +65,7 @@ export class ReviewService extends EventEmitter {
       const onAbort = () => finish('rejected');
 
       const timer = setTimeout(() => {
-        db.prepare("UPDATE review_queue SET status = 'expired', resolved_at = datetime('now') WHERE id = ? AND status = 'pending'")
-          .run(reviewId);
+        governanceRepository.expireReview(reviewId);
         finish('rejected');
       }, config.toolTimeoutMs /* 复用配置，默认 10s；演示用 */);
 
@@ -71,21 +76,19 @@ export class ReviewService extends EventEmitter {
 
   /** 审批：批准或拒绝，唤醒等待中的请求 */
   decide(reviewId: string, decision: ReviewDecision, reviewerId?: string, note?: string): boolean {
-    const record = db.prepare("SELECT * FROM review_queue WHERE id = ? AND status = 'pending'").get(reviewId) as ReviewRecord | undefined;
+    const record = governanceRepository.getPendingReview(reviewId);
     if (!record) return false;
-    db.prepare(`UPDATE review_queue SET status = ?, reviewer_id = ?, review_note = ?, resolved_at = datetime('now') WHERE id = ?`)
-      .run(decision, reviewerId ?? null, note ?? null, reviewId);
+    governanceRepository.decideReview(reviewId, decision, reviewerId ?? null, note);
     this.emit(`decision:${reviewId}`, decision);
     return true;
   }
 
   list(tenantId: string, status = 'pending'): ReviewRecord[] {
-    return db.prepare('SELECT * FROM review_queue WHERE tenant_id = ? AND status = ? ORDER BY created_at DESC')
-      .all(tenantId, status) as ReviewRecord[];
+    return governanceRepository.listReviews(tenantId, status);
   }
 
   get(reviewId: string, tenantId: string): ReviewRecord | undefined {
-    return db.prepare('SELECT * FROM review_queue WHERE id = ? AND tenant_id = ?').get(reviewId, tenantId) as ReviewRecord | undefined;
+    return governanceRepository.getReview(reviewId, tenantId);
   }
 }
 

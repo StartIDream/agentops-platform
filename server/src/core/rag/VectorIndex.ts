@@ -1,4 +1,4 @@
-import { db } from '../../db/client.js';
+import { knowledgeRepository } from '../../db/repositories/KnowledgeRepository.js';
 import { cosineSimilarity } from './EmbeddingClient.js';
 
 export interface VectorHit {
@@ -15,10 +15,7 @@ function decodeEmbedding(blob: Buffer | Uint8Array | null): number[] {
 /** 暴力向量检索（演示规模足够；生产可换 sqlite-vec / FAISS） */
 export class VectorIndex {
   search(queryEmbedding: number[], knowledgeBaseId: string, topK = 20): VectorHit[] {
-    const rows = db.prepare(`
-      SELECT id, embedding FROM chunks
-      WHERE knowledge_base_id = ? AND embedding IS NOT NULL
-    `).all(knowledgeBaseId) as Array<{ id: string; embedding: Buffer }>;
+    const rows = knowledgeRepository.chunksWithEmbeddings(knowledgeBaseId);
 
     const hits: VectorHit[] = [];
     for (const row of rows) {

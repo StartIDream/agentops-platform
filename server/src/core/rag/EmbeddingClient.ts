@@ -98,7 +98,10 @@ class EmbeddingClient {
       for (const item of body.data) out[item.index] = normalize(item.embedding);
       return out.map((v, i) => v ?? mockEmbedding(texts[i]));
     } catch (err) {
-      console.warn('[embedding] API 失败，降级为本地哈希嵌入:', err instanceof Error ? err.message : err);
+      console.warn(
+        '[embedding] API 失败，降级为本地哈希嵌入:',
+        err instanceof Error ? err.message : err,
+      );
       return texts.map((t) => mockEmbedding(t));
     }
   }

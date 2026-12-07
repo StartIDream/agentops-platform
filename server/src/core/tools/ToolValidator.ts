@@ -4,7 +4,10 @@
  * 不引入 ajv 依赖，面试时可讲清原理。
  */
 export class ValidationError extends Error {
-  constructor(public path: string, message: string) {
+  constructor(
+    public path: string,
+    message: string,
+  ) {
     super(`${path || '参数'}: ${message}`);
     this.name = 'ValidationError';
   }
@@ -55,8 +58,10 @@ function validateValue(value: unknown, schema: Schema, path: string): void {
       break;
     case 'number':
     case 'integer': {
-      if (typeof value !== 'number' || Number.isNaN(value)) throw new ValidationError(path, '应为数字');
-      if (schema.type === 'integer' && !Number.isInteger(value)) throw new ValidationError(path, '应为整数');
+      if (typeof value !== 'number' || Number.isNaN(value))
+        throw new ValidationError(path, '应为数字');
+      if (schema.type === 'integer' && !Number.isInteger(value))
+        throw new ValidationError(path, '应为整数');
       if (schema.minimum !== undefined && value < schema.minimum) {
         throw new ValidationError(path, `不能小于 ${schema.minimum}`);
       }
@@ -68,9 +73,28 @@ function validateValue(value: unknown, schema: Schema, path: string): void {
     case 'boolean':
       if (typeof value !== 'boolean') throw new ValidationError(path, '应为布尔值');
       break;
+    case 'object':
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new ValidationError(path, '应为对象');
+      }
+      for (const key of schema.required ?? []) {
+        if (
+          !(key in value) ||
+          (value as Record<string, unknown>)[key] === undefined ||
+          (value as Record<string, unknown>)[key] === null
+        ) {
+          throw new ValidationError(join(path, key), '为必填项');
+        }
+      }
+      for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+        const sub = schema.properties?.[key];
+        if (sub) validateValue(item, sub, join(path, key));
+      }
+      break;
     case 'array':
       if (!Array.isArray(value)) throw new ValidationError(path, '应为数组');
-      if (schema.items) value.forEach((v, i) => validateValue(v, schema.items!, join(path, `[${i}]`)));
+      if (schema.items)
+        value.forEach((v, i) => validateValue(v, schema.items!, join(path, `[${i}]`)));
       break;
   }
   if (schema.enum && !schema.enum.includes(value)) {
@@ -79,5 +103,7 @@ function validateValue(value: unknown, schema: Schema, path: string): void {
 }
 
 function join(path: string, key: string): string {
-  return path ? `${path}.${key}` : key;
+  if (!path) return key;
+  // 数组下标（如 [0]）直接拼接，不加点，保持 a.b[0] 形式
+  return key.startsWith('[') ? `${path}${key}` : `${path}.${key}`;
 }

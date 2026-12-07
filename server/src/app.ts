@@ -23,8 +23,10 @@ export function createApp() {
     ok(res, { status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  app.use('/api/v1/auth', authRouter);
+  // 认证中间件必须先于 authRouter：/me 等身份接口同样需要有效凭证，
+  // 登录/注册由中间件内的 PUBLIC_PATHS 白名单放行。
   app.use(authMiddleware);
+  app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/agents', agentsRouter);
   app.use('/api/v1/conversations', conversationsRouter);
   app.use('/api/v1/traces', tracesRouter);
@@ -37,11 +39,13 @@ export function createApp() {
 
   app.use((_req, res) => fail(res, 40002, 404, '接口不存在'));
 
-  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    if (err instanceof ApiError) return fail(res, err.code, err.httpStatus, err.message);
-    console.error('[error]', err);
-    fail(res, 50001, 500, '服务内部错误');
-  });
+  app.use(
+    (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (err instanceof ApiError) return fail(res, err.code, err.httpStatus, err.message);
+      console.error('[error]', err);
+      fail(res, 50001, 500, '服务内部错误');
+    },
+  );
 
   return app;
 }

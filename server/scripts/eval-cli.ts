@@ -22,11 +22,16 @@ const agentId = arg('--agent', 'ag_support_demo');
 const datasetName = arg('--dataset', '售后客服黄金测试集');
 const threshold = Number(arg('--threshold', '0.7'));
 
-let dataset = db.prepare('SELECT * FROM eval_datasets WHERE tenant_id = ? AND name = ?')
+let dataset = db
+  .prepare('SELECT * FROM eval_datasets WHERE tenant_id = ? AND name = ?')
   .get(tenantId, datasetName) as { id: string } | undefined;
 if (!dataset) {
   console.log(`[eval-cli] 未找到数据集「${datasetName}」，自动创建种子集`);
-  dataset = evalService.createDataset(tenantId, { name: datasetName, agentId, seed: true }, null) as { id: string };
+  dataset = evalService.createDataset(
+    tenantId,
+    { name: datasetName, agentId, seed: true },
+    null,
+  ) as { id: string };
 }
 
 console.log(`[eval-cli] 运行评测：dataset=${dataset.id} agent=${agentId} threshold=${threshold}`);
@@ -34,21 +39,27 @@ const summary = await evalService.run(tenantId, dataset.id, agentId, { passThres
 const report = evalService.exportReport(tenantId, summary.id);
 
 // getRun 返回数据库行：metrics 为 JSON 字符串（前端接口同样按字符串解析）
-const metrics: Record<string, number> = typeof summary.metrics === 'string'
-  ? JSON.parse(summary.metrics) as Record<string, number>
-  : summary.metrics;
+const metrics: Record<string, number> =
+  typeof summary.metrics === 'string'
+    ? (JSON.parse(summary.metrics) as Record<string, number>)
+    : summary.metrics;
 
 const outDir = path.resolve(process.cwd(), 'reports');
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, 'eval-latest.md'), report, 'utf-8');
-fs.writeFileSync(path.join(outDir, 'eval-latest.json'),
-  JSON.stringify({ ...summary, metrics }, null, 2), 'utf-8');
+fs.writeFileSync(
+  path.join(outDir, 'eval-latest.json'),
+  JSON.stringify({ ...summary, metrics }, null, 2),
+  'utf-8',
+);
 
 console.log(report);
 console.log(`[eval-cli] 报告已写入 ${outDir}`);
 
 if ((metrics.passRate ?? 0) < threshold) {
-  console.error(`[eval-cli] ❌ 门禁未通过：通过率 ${((metrics.passRate ?? 0) * 100).toFixed(1)}% < ${(threshold * 100).toFixed(1)}%`);
+  console.error(
+    `[eval-cli] ❌ 门禁未通过：通过率 ${((metrics.passRate ?? 0) * 100).toFixed(1)}% < ${(threshold * 100).toFixed(1)}%`,
+  );
   db.close();
   process.exit(1);
 }

@@ -1,4 +1,4 @@
-import { db } from '../../db/client.js';
+import { knowledgeRepository } from '../../db/repositories/KnowledgeRepository.js';
 import { tokenize } from './EmbeddingClient.js';
 
 interface IndexedChunk {
@@ -14,14 +14,13 @@ export interface BM25Hit {
 
 /** 内存 BM25 索引（启动时从 chunks 表构建，文档索引变更后可增量刷新） */
 export class BM25Index {
-  private indexes = new Map<string, { chunks: IndexedChunk[]; df: Map<string, number>; avgLen: number }>();
+  private indexes = new Map<
+    string,
+    { chunks: IndexedChunk[]; df: Map<string, number>; avgLen: number }
+  >();
 
   rebuild(knowledgeBaseId?: string): void {
-    const rows = (knowledgeBaseId
-      ? db.prepare('SELECT id, knowledge_base_id, content FROM chunks WHERE knowledge_base_id = ?').all(knowledgeBaseId)
-      : db.prepare('SELECT id, knowledge_base_id, content FROM chunks').all()) as Array<{
-        id: string; knowledge_base_id: string; content: string;
-      }>;
+    const rows = knowledgeRepository.chunksForBM25(knowledgeBaseId);
 
     const grouped = new Map<string, IndexedChunk[]>();
     for (const row of rows) {
@@ -67,7 +66,7 @@ export class BM25Index {
         const df = index.df.get(qt) ?? 0;
         const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
         const norm = freq + k1 * (1 - b + b * (chunk.length / (index.avgLen || 1)));
-        score += idf * (freq * (k1 + 1)) / norm;
+        score += (idf * (freq * (k1 + 1))) / norm;
       }
       if (score > 0) hits.push({ chunkId: chunk.id, score });
     }

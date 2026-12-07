@@ -124,9 +124,9 @@ flowchart TB
 
 ```bash
 cd server
-cp ../.env.example ../.env       # Windows: copy ..\.env.example ..\.env
+cp ../.env.example .env          # Windows: copy ..\.env.example .env（Docker 另用仓库根目录 .env）
 npm install
-npm run init-db                  # 建表 + 种子数据（演示账号 demo/demo123）
+npm run init-db                  # 建表 + 种子数据（演示账号 demo / demo123）
 ```
 
 ### 3. 启动后端（终端 1）
@@ -260,10 +260,10 @@ docker compose down              # 停止
 ###  自动评测演示路径
 
 1. 「自动评测」页已有 10 条种子用例（基于示例知识库）；也可新建评测集或自行添加用例。
-2. 选 Agent 与通过阈值（默认 0.6），点「运行评测」→ 每条用例开独立会话调用真实 AgentRuntime，Judge 四维打分。
+2. 选 Agent 与通过阈值（默认 0.7），点「运行评测」→ 每条用例开独立会话调用真实 AgentRuntime，Judge 四维打分。
 3. 「运行结果」查看通过率、正确性/相关性/无幻觉/语气均值、工具调用准确率、引用召回率，展开单行可看输出与 Judge 评语。
 4. 「A/B 对比」选两次运行，看各指标差值与逐用例分数变化——这是 Prompt 迭代的回归依据。
-5. CI 门禁：`cd server && npm run eval -- --threshold 0.6`，通过退出码 0，未通过退出码 1，报告写入 `server/reports/eval-latest.md`。
+5. CI 门禁：`cd server && npm run eval -- --threshold 0.7`，通过退出码 0，未通过退出码 1，报告写入 `server/reports/eval-latest.md`。
 
 **实测量化结果**：黄金测试集 10 条，通过率 **90%**、平均分 **0.866**、正确性 0.859、相关性 0.804、无幻觉 0.900；未通过用例「哪些商品不支持无理由退款」得分 0.541——评测确实能暴露真实质量问题。Trace 侧实测平均延迟 3575ms、P95 10857ms（含人工确认等待）、估算成本 ¥0.0019/22 次请求。
 
@@ -276,7 +276,7 @@ docker compose down              # 停止
 5. **事件审计**：安全护栏页底部事件表每 5 秒刷新，按类型/严重度/动作筛选；拦截与转人工事件同步写入 `audit_logs`，可用 `GET /api/v1/review/audit` 核对。
 6. **配置隔离**：所有事件强制带 `tenant_id`，配置按 Agent 粒度保存；测试台产生的事件同样落库，便于演示全链路审计。
 
-**尚未实现**（属于后续模块）：记忆系统（D12）、OpenAI 兼容开放 API。
+**尚未实现**（属于后续模块）：LLM 自动摘要生成（当前记忆由规则写入，ContextBuilder 已能读取 active 记忆注入上下文）、OpenAI 兼容开放 API。
 
 ---
 
@@ -287,9 +287,31 @@ docker compose down              # 停止
 - 内置工具：`query_order`（查询订单）、`apply_refund`（退款，需确认）
 - 示例知识库文档：`docs/sample-kb.md`（售后政策，5 章节，用于 RAG 演示）
 - 安全护栏控制台：`/guardrail`（规则配置 / 测试台 / 事件审计）
-- CI 评测门禁：`cd server && npm run eval -- --threshold 0.6`；报告在 `server/reports/eval-latest.md`
+- CI 评测门禁：`cd server && npm run eval -- --threshold 0.7`；报告在 `server/reports/eval-latest.md`
 - 后端接口遵循 [`docs/api-reference.md`](./docs/api-reference.md)
 - 数据库结构见 [`docs/schema.sql`](./docs/schema.sql)
+
+### 工程与质量
+
+数据访问统一收敛到 `server/src/db/repositories/` 六类 Repository（Agent / Conversation /
+Knowledge / Trace / Eval / Governance），路由与服务层不直接拼接 SQL；动态字段更新使用白名单。
+
+```bash
+cd server
+npm run build          # TypeScript 编译
+npm run lint           # ESLint（零 error）
+npm run format:check   # Prettier 格式校验
+npm run test:coverage  # Vitest 单测 + 集成测试（49 用例，覆盖率 >= 60%）
+npm run eval -- --threshold 0.7  # 100 条黄金集评测门禁
+```
+
+- 测试覆盖：分块/重叠、工具参数校验、护栏（注入/PII/敏感词）、RRF 融合、成本计算、
+  认证与 API Key、SSE 首帧、审计、评测 Judge。
+- CI（`.github/workflows/ci.yml`）在 push/PR 到 main 时真实执行 build → lint → format →
+  test:coverage → web build → eval-gate，评测通过率低于 70% 直接失败。
+- `npm run prepare` 安装 Husky pre-commit，通过 lint-staged 对暂存的 TS 文件做检查。
+- 首次启动评测时 `initDb()` 自动补齐 Demo 知识库种子（活跃版本 + 5 个 FAQ 分块），
+  使 RAG 链路在真实后端即可验证，无需先在前端演示数据里查看。
 
 ---
 

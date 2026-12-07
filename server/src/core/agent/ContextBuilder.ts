@@ -1,5 +1,5 @@
 import type { Agent } from '../../types/index.js';
-import { db } from '../../db/client.js';
+import { conversationRepository } from '../../db/repositories/ConversationRepository.js';
 import type { ChatOptions } from '../llm/LLMClient.js';
 
 export class ContextBuilder {
@@ -7,19 +7,20 @@ export class ContextBuilder {
     const messages: ChatOptions['messages'] = [];
 
     // 会话摘要（D12 会做自动生成，此处先读取已有摘要）
-    const conv = db.prepare('SELECT summary FROM conversations WHERE id = ?').get(conversationId) as
-      | { summary: string | null } | undefined;
-    if (conv?.summary) {
-      messages.push({ role: 'user', content: `[会话摘要] ${conv.summary}` });
+    const summary = conversationRepository.getSummary(conversationId);
+    if (summary) {
+      messages.push({ role: 'user', content: `[会话摘要] ${summary}` });
+    }
+
+    // 记忆片段（summary / short_term）：作为一条系统提示注入，帮助多轮上下文连贯
+    const memories = conversationRepository.listMemorySummaries(conversationId, agent.tenant_id, 3);
+    if (memories.length) {
+      const block = memories.map((m) => `- ${m.key}: ${m.value}`).join('\n');
+      messages.push({ role: 'user', content: `[已知信息]\n${block}` });
     }
 
     // 最近 10 条历史消息
-    const history = db.prepare(`
-      SELECT role, content, tool_calls FROM messages
-      WHERE conversation_id = ? AND status = 'done'
-      ORDER BY created_at DESC LIMIT 10
-    `).all(conversationId) as Array<{ role: string; content: string; tool_calls: string }>;
-
+    const history = conversationRepository.listRecentDoneMessages(conversationId, 10);
     for (const m of history.reverse()) {
       if (m.role === 'user') {
         messages.push({ role: 'user', content: m.content });

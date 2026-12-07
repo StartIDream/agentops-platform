@@ -1,5 +1,9 @@
 import { nanoid } from 'nanoid';
-import { db } from '../../db/client.js';
+import {
+  calculateCostCny,
+  modelPricingRepository,
+} from '../../db/repositories/ModelPricingRepository.js';
+import { traceRepository } from '../../db/repositories/TraceRepository.js';
 import { traceStorage, type TraceContextValue } from './TraceContext.js';
 
 export interface SpanFinishExtra {
@@ -28,11 +32,15 @@ export class Tracer {
     trigger?: 'user' | 'api' | 'eval';
   }): TraceContextValue {
     const traceId = `tr_${nanoid(12)}`;
-    db.prepare(`
-      INSERT INTO traces (id, tenant_id, conversation_id, agent_id, user_id, channel, trigger, status, input_text, created_at)
-      VALUES (?, ?, ?, ?, ?, 'web', ?, 'running', ?, datetime('now'))
-    `).run(traceId, input.tenantId, input.conversationId ?? null, input.agentId ?? null,
-      input.userId ?? null, input.trigger ?? 'user', input.inputText);
+    traceRepository.create({
+      id: traceId,
+      tenantId: input.tenantId,
+      conversationId: input.conversationId ?? null,
+      agentId: input.agentId ?? null,
+      userId: input.userId ?? null,
+      trigger: input.trigger ?? 'user',
+      inputText: input.inputText,
+    });
     return { traceId, tenantId: input.tenantId };
   }
 
@@ -50,36 +58,64 @@ export class Tracer {
     const spanId = `sp_${nanoid(12)}`;
     const started = Date.now();
     if (ctx) {
-      const parentSpanId = ctx.currentSpanId ?? null;
-      db.prepare(`
-        INSERT INTO spans (id, trace_id, parent_span_id, name, kind, status,
-          start_offset_ms, input, created_at)
-        VALUES (?, ?, ?, ?, ?, 'ok', ?, ?, datetime('now'))
-      `).run(spanId, ctx.traceId, parentSpanId, name, kind, startOffsetMs,
-        JSON.stringify(input ?? {}));
+      traceRepository.createSpan({
+        id: spanId,
+        traceId: ctx.traceId,
+        parentSpanId: ctx.currentSpanId ?? null,
+        name,
+        kind,
+        startOffsetMs,
+        inputJson: JSON.stringify(input ?? {}),
+      });
     }
     return {
       id: spanId,
       finish: (extra: SpanFinishExtra = {}) => {
         if (!ctx) return;
-        db.prepare(`
-          UPDATE spans SET duration_ms = ?, token_prompt = ?, token_completion = ?,
-            output = ?, status = ?, error = ? WHERE id = ?
-        `).run(Date.now() - started, extra.tokenPrompt ?? 0, extra.tokenCompletion ?? 0,
-          extra.output !== undefined ? JSON.stringify(extra.output) : '{}',
-          extra.error ? 'error' : 'ok', extra.error ?? null, spanId);
+        traceRepository.finishSpan({
+          id: spanId,
+          durationMs: Date.now() - started,
+          tokenPrompt: extra.tokenPrompt ?? 0,
+          tokenCompletion: extra.tokenCompletion ?? 0,
+          outputJson: extra.output !== undefined ? JSON.stringify(extra.output) : '{}',
+          status: extra.error ? 'error' : 'ok',
+          error: extra.error ?? null,
+        });
       },
       run: <T>(fn: () => T | Promise<T>): T | Promise<T> =>
-        traceStorage.run(ctx ? { ...ctx, currentSpanId: spanId } : { traceId: '', tenantId: '', currentSpanId: spanId }, fn),
+        traceStorage.run(
+          ctx
+            ? { ...ctx, currentSpanId: spanId }
+            : { traceId: '', tenantId: '', currentSpanId: spanId },
+          fn,
+        ),
     };
   }
 
-  finish(traceId: string, outputText: string, usage: { promptTokens: number; completionTokens: number },
-         latencyMs: number, status: 'success' | 'error' = 'success', error?: string): void {
-    db.prepare(`
-      UPDATE traces SET status = ?, output_text = ?, total_latency_ms = ?, token_prompt = ?,
-        token_completion = ?, finished_at = datetime('now'), error = ? WHERE id = ?
-    `).run(status, outputText, latencyMs, usage.promptTokens, usage.completionTokens, error ?? null, traceId);
+  finish(
+    traceId: string,
+    outputText: string,
+    usage: { promptTokens: number; completionTokens: number },
+    latencyMs: number,
+    status: 'success' | 'error' = 'success',
+    error?: string,
+    modelName?: string | null,
+    tenantId = 'demo',
+  ): number {
+    const pricing = modelPricingRepository.get(modelName, tenantId);
+    const costCny = calculateCostCny(usage, pricing);
+    traceRepository.finish({
+      traceId,
+      status,
+      outputText,
+      latencyMs,
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      costCny,
+      modelName: modelName ?? null,
+      error: error ?? null,
+    });
+    return costCny;
   }
 }
 

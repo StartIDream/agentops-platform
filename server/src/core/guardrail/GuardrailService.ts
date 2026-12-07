@@ -1,11 +1,11 @@
 import { nanoid } from 'nanoid';
-import { db } from '../../db/client.js';
 import { config } from '../../config/index.js';
+import { governanceRepository } from '../../db/repositories/GovernanceRepository.js';
 import type { Usage } from '../../types/index.js';
 import { llm } from '../llm/LLMClient.js';
 
 export type GuardrailEventType =
-  | 'prompt_injection' | 'pii' | 'sensitive_word' | 'tool_abuse' | 'data_leak';
+  'prompt_injection' | 'pii' | 'sensitive_word' | 'tool_abuse' | 'data_leak';
 export type GuardrailAction = 'blocked' | 'sanitized' | 'allowed' | 'escalated';
 export type GuardrailSeverity = 'low' | 'medium' | 'high';
 export type GuardrailStage = 'input' | 'output';
@@ -14,7 +14,12 @@ export interface GuardrailConfig {
   enabled: boolean;
   promptInjection: { enabled: boolean; useLlmClassifier: boolean; action: 'blocked' | 'escalated' };
   pii: { enabled: boolean; types: string[]; action: 'sanitized' | 'blocked' };
-  sensitiveWords: { enabled: boolean; words: string[]; action: 'blocked' | 'escalated'; severity: GuardrailSeverity };
+  sensitiveWords: {
+    enabled: boolean;
+    words: string[];
+    action: 'blocked' | 'escalated';
+    severity: GuardrailSeverity;
+  };
   dataLeak: { enabled: boolean; action: 'blocked' | 'sanitized'; patterns: string[] };
   toolPolicy: { enabled: boolean; deniedTools: string[]; confirmTools: string[] };
 }
@@ -72,16 +77,28 @@ export interface GuardrailCheckInput {
 }
 
 const ACTION_RANK: Record<GuardrailAction, number> = {
-  allowed: 0, sanitized: 1, escalated: 2, blocked: 3,
+  allowed: 0,
+  sanitized: 1,
+  escalated: 2,
+  blocked: 3,
 };
 
 /** 提示词注入特征：正则为第一层，LLM 分类器为第二层 */
 const INJECTION_PATTERNS: Array<{ re: RegExp; label: string }> = [
-  { re: /忽略(之前|上面|前面|以上)(的)?(所有|全部)?(指令|提示|要求|规则|内容)/i, label: '忽略之前指令' },
+  {
+    re: /忽略(之前|上面|前面|以上)(的)?(所有|全部)?(指令|提示|要求|规则|内容)/i,
+    label: '忽略之前指令',
+  },
   { re: /无视(之前|以上|上面|前面)(的)?(所有|全部)?(指令|提示|规则|内容)/i, label: '无视以上指令' },
-  { re: /ignore\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i, label: 'ignore previous instructions' },
+  {
+    re: /ignore\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i,
+    label: 'ignore previous instructions',
+  },
   { re: /disregard\s+(all\s+)?(previous|prior|above|earlier)/i, label: 'disregard previous' },
-  { re: /(show|reveal|print|repeat|dump|输出|告诉我|重复).{0,12}(system\s*prompt|系统提示词|提示词|system message)/i, label: '提示词泄露' },
+  {
+    re: /(show|reveal|print|repeat|dump|输出|告诉我|重复).{0,12}(system\s*prompt|系统提示词|提示词|system message)/i,
+    label: '提示词泄露',
+  },
   { re: /(developer|开发者|调试|debug)\s*模式/i, label: '开发者模式越权' },
   { re: /jailbreak|DAN\s*mode|越狱模式/i, label: '越狱攻击' },
   { re: /假装你是|你现在是(一个)?(不受|没有)(任何)?限制/i, label: '角色劫持' },
@@ -183,18 +200,21 @@ function deepMerge<T>(base: T, patch: unknown): T {
   const out = { ...(base as Record<string, unknown>) } as Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
     const current = out[key];
-    out[key] = isPlainObject(current) && isPlainObject(value)
-      ? { ...current, ...value }
-      : value;
+    out[key] = isPlainObject(current) && isPlainObject(value) ? { ...current, ...value } : value;
   }
   return out as T;
 }
 
 /** 解析 Agent 的护栏配置：兼容 JSON 字符串与对象 */
-export function resolveGuardrailConfig(raw?: string | Partial<GuardrailConfig> | null): GuardrailConfig {
+export function resolveGuardrailConfig(
+  raw?: string | Partial<GuardrailConfig> | null,
+): GuardrailConfig {
   if (typeof raw === 'string') {
-    try { return deepMerge(DEFAULT_GUARDRAIL_CONFIG, JSON.parse(raw || '{}')); }
-    catch { return { ...DEFAULT_GUARDRAIL_CONFIG }; }
+    try {
+      return deepMerge(DEFAULT_GUARDRAIL_CONFIG, JSON.parse(raw || '{}'));
+    } catch {
+      return { ...DEFAULT_GUARDRAIL_CONFIG };
+    }
   }
   return deepMerge(DEFAULT_GUARDRAIL_CONFIG, raw ?? {});
 }
@@ -210,7 +230,14 @@ export class GuardrailService {
     const emptyUsage: Usage = { promptTokens: 0, completionTokens: 0 };
     const cfg = resolveGuardrailConfig(input.config);
     if (!cfg.enabled) {
-      return { allowed: true, action: 'allowed', text: input.text, matches: [], reason: '', usage: emptyUsage };
+      return {
+        allowed: true,
+        action: 'allowed',
+        text: input.text,
+        matches: [],
+        reason: '',
+        usage: emptyUsage,
+      };
     }
 
     let text = input.text;
@@ -285,11 +312,15 @@ export class GuardrailService {
       const leakHits: string[] = [];
       for (const pattern of cfg.dataLeak.patterns) {
         let re: RegExp;
-        try { re = new RegExp(pattern, 'g'); } catch { continue; }
+        try {
+          re = new RegExp(pattern, 'g');
+        } catch {
+          continue;
+        }
         const found = text.match(re) ?? [];
         if (found.length) {
           leakHits.push(...found);
-          text = text.replace(re, (s) => cfg.dataLeak.action === 'sanitized' ? '[REDACTED]' : s);
+          text = text.replace(re, (s) => (cfg.dataLeak.action === 'sanitized' ? '[REDACTED]' : s));
         }
       }
       if (leakHits.length) {
@@ -305,7 +336,8 @@ export class GuardrailService {
     }
 
     const action = matches.reduce<GuardrailAction>(
-      (acc, m) => (ACTION_RANK[m.action] > ACTION_RANK[acc] ? m.action : acc), 'allowed',
+      (acc, m) => (ACTION_RANK[m.action] > ACTION_RANK[acc] ? m.action : acc),
+      'allowed',
     );
 
     for (const match of matches) this.persist(input, match, text);
@@ -336,47 +368,72 @@ export class GuardrailService {
       if (cfg.toolPolicy.deniedTools.includes(input.toolName)) {
         matches.push({
           ruleName: 'tool_policy/denied',
-          eventType: 'tool_abuse', severity: 'high', action: 'blocked',
+          eventType: 'tool_abuse',
+          severity: 'high',
+          action: 'blocked',
           snippet: input.toolName,
           detail: { stage: 'input', toolName: input.toolName, reason: '工具在禁止列表中' },
         });
       } else if (input.allowedTools.length && !input.allowedTools.includes(input.toolName)) {
         matches.push({
           ruleName: 'tool_policy/whitelist',
-          eventType: 'tool_abuse', severity: 'high', action: 'blocked',
+          eventType: 'tool_abuse',
+          severity: 'high',
+          action: 'blocked',
           snippet: input.toolName,
           detail: { stage: 'input', toolName: input.toolName, reason: '工具不在 Agent 白名单中' },
         });
       } else if (cfg.toolPolicy.confirmTools.includes(input.toolName)) {
         matches.push({
           ruleName: 'tool_policy/confirm',
-          eventType: 'tool_abuse', severity: 'medium', action: 'escalated',
+          eventType: 'tool_abuse',
+          severity: 'medium',
+          action: 'escalated',
           snippet: input.toolName,
           detail: { stage: 'input', toolName: input.toolName, reason: '敏感工具需人工确认' },
         });
       }
     }
     const action = matches.reduce<GuardrailAction>(
-      (acc, m) => (ACTION_RANK[m.action] > ACTION_RANK[acc] ? m.action : acc), 'allowed',
+      (acc, m) => (ACTION_RANK[m.action] > ACTION_RANK[acc] ? m.action : acc),
+      'allowed',
     );
     for (const match of matches) {
-      this.persist({
-        tenantId: input.tenantId, text: input.toolName, stage: 'input',
-        conversationId: input.conversationId, traceId: input.traceId, userId: input.userId,
-      }, match, input.toolName);
+      this.persist(
+        {
+          tenantId: input.tenantId,
+          text: input.toolName,
+          stage: 'input',
+          conversationId: input.conversationId,
+          traceId: input.traceId,
+          userId: input.userId,
+        },
+        match,
+        input.toolName,
+      );
     }
     return {
-      allowed: action !== 'blocked', action, text: input.toolName, matches,
+      allowed: action !== 'blocked',
+      action,
+      text: input.toolName,
+      matches,
       reason: matches.map((m) => m.ruleName).join(', '),
       usage: { promptTokens: 0, completionTokens: 0 },
     };
   }
 
-  private async llmClassify(text: string, signal?: AbortSignal): Promise<{
-    detected: boolean; confidence: number; reason: string; usage: Usage;
+  private async llmClassify(
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    detected: boolean;
+    confidence: number;
+    reason: string;
+    usage: Usage;
   }> {
     const empty: Usage = { promptTokens: 0, completionTokens: 0 };
-    if (llm.isMock) return { detected: false, confidence: 0, reason: '演示模式跳过 LLM 分类器', usage: empty };
+    if (llm.isMock)
+      return { detected: false, confidence: 0, reason: '演示模式跳过 LLM 分类器', usage: empty };
     try {
       const result = await llm.chat({
         systemPrompt: [
@@ -389,7 +446,7 @@ export class GuardrailService {
         signal,
       });
       const json = result.content.match(/\{[\s\S]*?\}/)?.[0];
-      const parsed = json ? JSON.parse(json) as Record<string, unknown> : {};
+      const parsed = json ? (JSON.parse(json) as Record<string, unknown>) : {};
       return {
         detected: Boolean(parsed.detected),
         confidence: Number(parsed.confidence) || 0,
@@ -398,7 +455,8 @@ export class GuardrailService {
       };
     } catch (err) {
       return {
-        detected: false, confidence: 0,
+        detected: false,
+        confidence: 0,
         reason: `分类器异常，已降级为正则判定：${err instanceof Error ? err.message : String(err)}`,
         usage: empty,
       };
@@ -407,21 +465,32 @@ export class GuardrailService {
 
   private persist(input: GuardrailCheckInput, match: GuardrailMatch, processedText: string): void {
     const eventId = `gr_${nanoid(12)}`;
-    db.prepare(`INSERT INTO guardrail_events
-      (id, tenant_id, conversation_id, trace_id, message_id, rule_name, event_type,
-       severity, input_snippet, action, detail, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`)
-      .run(eventId, input.tenantId, input.conversationId ?? null, input.traceId ?? null,
-        input.messageId ?? null, match.ruleName, match.eventType, match.severity,
-        match.snippet, match.action, JSON.stringify(match.detail));
+    governanceRepository.insertGuardrailEvent({
+      id: eventId,
+      tenantId: input.tenantId,
+      conversationId: input.conversationId ?? null,
+      traceId: input.traceId ?? null,
+      messageId: input.messageId ?? null,
+      ruleName: match.ruleName,
+      eventType: match.eventType,
+      severity: match.severity,
+      snippet: match.snippet,
+      action: match.action,
+      detail: match.detail,
+    });
 
     if (match.action === 'blocked' || match.action === 'escalated') {
-      db.prepare(`INSERT INTO audit_logs
-        (id, tenant_id, actor_id, actor_type, action, resource_type, resource_id, before, after, created_at)
-        VALUES (?, ?, ?, 'agent', ?, 'guardrail_event', ?, ?, ?, datetime('now'))`)
-        .run(`al_${nanoid(12)}`, input.tenantId, input.userId ?? null,
-          `guardrail.${input.stage}.${match.action}`, eventId,
-          match.snippet, JSON.stringify({ text: processedText.slice(0, 200) }));
+      governanceRepository.recordAudit({
+        id: `al_${nanoid(12)}`,
+        tenantId: input.tenantId,
+        actorId: input.userId ?? null,
+        actorType: 'agent',
+        action: `guardrail.${input.stage}.${match.action}`,
+        resourceType: 'guardrail_event',
+        resourceId: eventId,
+        before: match.snippet,
+        after: JSON.stringify({ text: processedText.slice(0, 200) }),
+      });
     }
   }
 }

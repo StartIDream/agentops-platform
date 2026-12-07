@@ -10,5 +10,7 @@ const app = createApp();
 app.listen(config.port, () => {
   console.log(`[server] AgentOps API running at http://localhost:${config.port}`);
   console.log(`[server] LLM mode: ${config.useMockLLM ? 'MOCK (no API key)' : 'REAL'}`);
-  console.log(`[server] Embedding mode: ${config.useMockEmbedding ? 'MOCK (local hash)' : config.embeddingModel}`);
+  console.log(
+    `[server] Embedding mode: ${config.useMockEmbedding ? 'MOCK (local hash)' : config.embeddingModel}`,
+  );
 });

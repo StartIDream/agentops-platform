@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { nanoid } from 'nanoid';
 import { config } from '../../config/index.js';
-import { db } from '../../db/client.js';
+import { governanceRepository } from '../../db/repositories/GovernanceRepository.js';
 import type { StreamEvent } from '../../types/index.js';
 import { reviewService } from '../review/ReviewService.js';
 import { tracer } from '../trace/Tracer.js';
@@ -27,29 +27,46 @@ export interface ExecuteResult {
   fromCache?: boolean;
 }
 
-const IDEMPOTENCY_WINDOW_MS = 30_000; // 30 秒内相同参数视为重复调用
-
 export class ToolExecutor {
-  async execute(toolName: string, rawArgs: Record<string, unknown>, ctx: ExecuteContext): Promise<ExecuteResult> {
+  async execute(
+    toolName: string,
+    rawArgs: Record<string, unknown>,
+    ctx: ExecuteContext,
+  ): Promise<ExecuteResult> {
     const executionId = `te_${nanoid(10)}`;
     // Span 覆盖全部工具尝试（含被拦截/拒绝），便于 Trace 完整回放
     const toolSpan = tracer.span(`tool.${toolName}`, 'tool', 0, {
-      arguments: rawArgs, executionId,
+      arguments: rawArgs,
+      executionId,
     });
 
     // 1) 白名单检查
     if (ctx.allowedTools.length > 0 && !ctx.allowedTools.includes(toolName)) {
       toolSpan.finish({ error: '工具越权' });
-      return this.persistAndReturn(executionId, toolName, rawArgs, ctx, 'failed',
-        { error: `工具 ${toolName} 不在当前 Agent 的允许列表中` }, '工具越权');
+      return this.persistAndReturn(
+        executionId,
+        toolName,
+        rawArgs,
+        ctx,
+        'failed',
+        { error: `工具 ${toolName} 不在当前 Agent 的允许列表中` },
+        '工具越权',
+      );
     }
 
     // 2) 工具存在性
     const tool = toolRegistry.get(toolName);
     if (!tool) {
       toolSpan.finish({ error: '工具不存在' });
-      return this.persistAndReturn(executionId, toolName, rawArgs, ctx, 'failed',
-        { error: `工具不存在: ${toolName}` }, '工具不存在');
+      return this.persistAndReturn(
+        executionId,
+        toolName,
+        rawArgs,
+        ctx,
+        'failed',
+        { error: `工具不存在: ${toolName}` },
+        '工具不存在',
+      );
     }
 
     // 3) 参数校验
@@ -58,23 +75,39 @@ export class ToolExecutor {
     } catch (err) {
       const msg = err instanceof ValidationError ? err.message : String(err);
       toolSpan.finish({ error: msg });
-      return this.persistAndReturn(executionId, toolName, rawArgs, ctx, 'failed',
-        { error: `参数校验失败: ${msg}` }, msg);
+      return this.persistAndReturn(
+        executionId,
+        toolName,
+        rawArgs,
+        ctx,
+        'failed',
+        { error: `参数校验失败: ${msg}` },
+        msg,
+      );
     }
 
     // 4) 幂等检查：同会话 + 同工具 + 同参数，30 秒内返回缓存结果
     const idempotencyKey = createHash('sha256')
       .update(`${ctx.conversationId}:${toolName}:${JSON.stringify(rawArgs)}`)
       .digest('hex');
-    const cached = db.prepare(`SELECT result FROM tool_executions
-      WHERE idempotency_key = ? AND status = 'success'
-      AND created_at >= datetime('now', '-30 seconds')
-      ORDER BY created_at DESC LIMIT 1`).get(idempotencyKey) as { result: string } | undefined;
+    const cached = governanceRepository.findCachedToolExecution(
+      ctx.tenantId,
+      toolName,
+      idempotencyKey,
+    );
     if (cached) {
       const result = JSON.parse(cached.result);
       toolSpan.finish({ output: { cached: true, result } });
-      return this.persistAndReturn(executionId, toolName, rawArgs, ctx, 'cached', result,
-        undefined, idempotencyKey);
+      return this.persistAndReturn(
+        executionId,
+        toolName,
+        rawArgs,
+        ctx,
+        'cached',
+        result,
+        undefined,
+        idempotencyKey,
+      );
     }
 
     // 5) 敏感操作人工确认
@@ -89,15 +122,24 @@ export class ToolExecutor {
         payload: { toolName, arguments: rawArgs, executionId },
       });
       ctx.onEvent({
-        type: 'review_required', reviewId,
+        type: 'review_required',
+        reviewId,
         reason: `${tool.displayName ?? toolName} 属于敏感操作，需要人工确认`,
         riskLevel: 'high',
       });
       const decision = await reviewService.awaitDecision(reviewId, ctx.signal);
       if (decision !== 'approved') {
         toolSpan.finish({ error: `人工确认未通过: ${decision}` });
-        return this.persistAndReturn(executionId, toolName, rawArgs, ctx, 'rejected',
-          { error: '操作已被拒绝或超时', reviewId }, undefined, idempotencyKey);
+        return this.persistAndReturn(
+          executionId,
+          toolName,
+          rawArgs,
+          ctx,
+          'rejected',
+          { error: '操作已被拒绝或超时', reviewId },
+          undefined,
+          idempotencyKey,
+        );
       }
     }
 
@@ -105,14 +147,30 @@ export class ToolExecutor {
     try {
       const result = await this.withTimeout(tool, rawArgs, ctx.signal);
       toolSpan.finish({ output: result });
-      return this.persistAndReturn(executionId, toolName, rawArgs, ctx, 'success',
-        result, undefined, idempotencyKey);
+      return this.persistAndReturn(
+        executionId,
+        toolName,
+        rawArgs,
+        ctx,
+        'success',
+        result,
+        undefined,
+        idempotencyKey,
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const status = msg.includes('超时') ? 'timeout' : 'failed';
       toolSpan.finish({ error: msg });
-      return this.persistAndReturn(executionId, toolName, rawArgs, ctx, status,
-        { error: msg }, msg, idempotencyKey);
+      return this.persistAndReturn(
+        executionId,
+        toolName,
+        rawArgs,
+        ctx,
+        status,
+        { error: msg },
+        msg,
+        idempotencyKey,
+      );
     }
   }
 
@@ -128,7 +186,8 @@ export class ToolExecutor {
     try {
       return await tool.run(args, controller.signal);
     } catch (err) {
-      if (controller.signal.aborted && !outerSignal.aborted) throw new Error(`工具执行超时（${config.toolTimeoutMs}ms）`);
+      if (controller.signal.aborted && !outerSignal.aborted)
+        throw new Error(`工具执行超时（${config.toolTimeoutMs}ms）`);
       throw err;
     } finally {
       clearTimeout(timer);
@@ -147,17 +206,22 @@ export class ToolExecutor {
     idempotencyKey?: string,
   ): ExecuteResult {
     // 外键保护：测试台传入的 conversationId / traceId 可能不在主表中，置空避免约束失败
-    const convExists = db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(ctx.conversationId);
-    const traceExists = db.prepare('SELECT 1 FROM traces WHERE id = ?').get(ctx.traceId);
+    const convExists = governanceRepository.conversationExists(ctx.conversationId);
+    const traceExists = governanceRepository.traceExists(ctx.traceId);
     // cached 是应用态状态，数据库 CHECK 只允许 pending/success/failed/rejected/timeout，落库映射为 success
     const dbStatus = status === 'cached' ? 'success' : status;
-    db.prepare(`INSERT INTO tool_executions
-      (id, tenant_id, conversation_id, trace_id, tool_name, arguments, result, status, error, idempotency_key, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`)
-      .run(executionId, ctx.tenantId, convExists ? ctx.conversationId : null,
-        traceExists ? ctx.traceId : null, toolName,
-        JSON.stringify(args), JSON.stringify(result), dbStatus, error ?? null,
-        idempotencyKey ?? null);
+    governanceRepository.insertToolExecution({
+      id: executionId,
+      tenantId: ctx.tenantId,
+      conversationId: convExists ? ctx.conversationId : null,
+      traceId: traceExists ? ctx.traceId : null,
+      toolName,
+      arguments: JSON.stringify(args),
+      result: JSON.stringify(result),
+      status: dbStatus,
+      error: error ?? null,
+      idempotencyKey: idempotencyKey ?? null,
+    });
     return { executionId, toolName, status, result };
   }
 }

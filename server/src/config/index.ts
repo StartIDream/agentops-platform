@@ -11,6 +11,16 @@ function intEnv(name: string, fallback: number): number {
   return v ? parseInt(v, 10) : fallback;
 }
 
+/** 生产环境禁止沿用开发默认密钥；本地开发、测试和 GitHub Pages 演示不受影响。 */
+function validateProductionConfig(): void {
+  if (process.env.NODE_ENV !== 'production') return;
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret === 'dev-secret-change-me' || secret.length < 16) {
+    throw new Error('生产环境必须注入长度至少 16 位的 JWT_SECRET，禁止使用开发默认值');
+  }
+}
+validateProductionConfig();
+
 export const config = {
   port: intEnv('PORT', 3000),
   nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -29,7 +39,8 @@ export const config = {
   // RAG / 检索
   embeddingModel: process.env.EMBEDDING_MODEL ?? 'text-embedding-3-small',
   embeddingDimensions: intEnv('EMBEDDING_DIMENSIONS', 256),
-  embeddingBaseUrl: process.env.EMBEDDING_BASE_URL ?? process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1',
+  embeddingBaseUrl:
+    process.env.EMBEDDING_BASE_URL ?? process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1',
   ragTopK: intEnv('RAG_TOP_K', 5),
   ragSimilarityThreshold: parseFloat(process.env.RAG_SIMILARITY_THRESHOLD ?? '0.65'),
   ragMinVectorScore: parseFloat(process.env.RAG_MIN_VECTOR_SCORE ?? '0.15'),

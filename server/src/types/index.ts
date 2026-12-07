@@ -42,6 +42,7 @@ export interface AgentVersion {
   version_no: number;
   system_prompt: string;
   tools_config: string;
+  rag_config: string;
   model_config: string;
   is_active: number;
 }
@@ -79,11 +80,26 @@ export type StreamEvent =
   | { type: 'tool_call'; toolName: string; arguments: unknown; executionId: string }
   | { type: 'tool_result'; executionId: string; result: unknown; status: string }
   | { type: 'citation'; chunkId: string; docName: string; snippet: string; score: number }
-  | { type: 'guardrail'; stage: 'input' | 'output'; action: 'blocked' | 'sanitized' | 'allowed' | 'escalated';
-      eventType: string; ruleName: string; severity: string; message: string;
-      matches: number; replacement?: string }
+  | {
+      type: 'guardrail';
+      stage: 'input' | 'output';
+      action: 'blocked' | 'sanitized' | 'allowed' | 'escalated';
+      eventType: string;
+      ruleName: string;
+      severity: string;
+      message: string;
+      matches: number;
+      replacement?: string;
+    }
   | { type: 'review_required'; reviewId: string; reason: string; riskLevel: string }
-  | { type: 'done'; messageId: string; usage: Usage; cost: number; latencyMs: number; lowConfidence?: boolean }
+  | {
+      type: 'done';
+      messageId: string;
+      usage: Usage;
+      cost: number;
+      latencyMs: number;
+      lowConfidence?: boolean;
+    }
   | { type: 'error'; code: number; message: string };
 
 export interface Usage {

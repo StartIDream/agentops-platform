@@ -57,7 +57,9 @@ export class Chunker {
   }
 
   /** 提取 Markdown 标题作为段落上下文 */
-  private splitByHeading(text: string): Array<{ heading: string | null; body: string; start: number }> {
+  private splitByHeading(
+    text: string,
+  ): Array<{ heading: string | null; body: string; start: number }> {
     const lines = text.split('\n');
     const sections: Array<{ heading: string | null; body: string; start: number }> = [];
     let heading: string | null = null;
@@ -85,13 +87,19 @@ export class Chunker {
   }
 
   private splitSection(text: string, size: number): string[] {
-    const paragraphs = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const paragraphs = text
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean);
     const out: string[] = [];
     let buffer = '';
 
     for (const para of paragraphs) {
       if (para.length > size) {
-        if (buffer) { out.push(buffer); buffer = ''; }
+        if (buffer) {
+          out.push(buffer);
+          buffer = '';
+        }
         out.push(...this.splitLongText(para, size));
       } else if ((buffer + '\n\n' + para).length > size) {
         if (buffer) out.push(buffer);

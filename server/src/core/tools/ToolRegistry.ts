@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '../llm/LLMClient.js';
-import { db } from '../../db/client.js';
+import { governanceRepository } from '../../db/repositories/GovernanceRepository.js';
 
 export interface RegisteredTool {
   name: string;
@@ -14,7 +14,10 @@ export interface RegisteredTool {
 }
 
 /** 内置工具的真实执行处理器；数据库只存配置，代码存 handler */
-const builtinHandlers: Record<string, (args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>> = {
+const builtinHandlers: Record<
+  string,
+  (args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>
+> = {
   query_order: async (args) => {
     const orderId = String(args.order_id);
     return {
@@ -36,7 +39,6 @@ const builtinHandlers: Record<string, (args: Record<string, unknown>, signal?: A
   calculate: async (args) => {
     const expr = String(args.expression ?? '');
     if (!/^[\d\s+\-*/().]+$/.test(expr)) throw new Error('表达式包含非法字符');
-    // eslint-disable-next-line no-new-func
     const value = Function(`"use strict";return (${expr})`)() as number;
     return { expression: expr, result: value };
   },
@@ -100,7 +102,9 @@ interface ToolRow {
 }
 
 /** 通用 HTTP 工具执行器（openapi 类型） */
-function makeHttpRunner(row: ToolRow): (args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown> {
+function makeHttpRunner(
+  row: ToolRow,
+): (args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown> {
   return async (args, signal) => {
     if (!row.endpoint) throw new Error(`工具 ${row.name} 未配置 endpoint`);
     let url = row.endpoint;
@@ -140,11 +144,14 @@ export class ToolRegistry {
     }
     let rows: ToolRow[] = [];
     try {
-      rows = db.prepare('SELECT * FROM tools WHERE enabled = 1').all() as ToolRow[];
-    } catch { /* 表不存在时忽略 */ }
+      rows = governanceRepository.listEnabledTools();
+    } catch {
+      /* 表不存在时忽略 */
+    }
     for (const row of rows) {
-      const handler = builtinHandlers[row.name]
-        ?? (row.source === 'openapi' ? makeHttpRunner(row) : this.makeStubRunner(row));
+      const handler =
+        builtinHandlers[row.name] ??
+        (row.source === 'openapi' ? makeHttpRunner(row) : this.makeStubRunner(row));
       this.tools.set(row.name, {
         name: row.name,
         displayName: row.display_name,
@@ -184,7 +191,14 @@ export class ToolRegistry {
   }
 
   /** 运行时注册 MCP 工具 */
-  registerMcpTools(tools: Array<{ name: string; description: string; parameters: Record<string, unknown>; serverUrl: string }>): void {
+  registerMcpTools(
+    tools: Array<{
+      name: string;
+      description: string;
+      parameters: Record<string, unknown>;
+      serverUrl: string;
+    }>,
+  ): void {
     for (const t of tools) {
       this.tools.set(t.name, {
         name: t.name,

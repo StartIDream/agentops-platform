@@ -37,7 +37,10 @@ export class DocumentParser {
     }
 
     return {
-      text: text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(),
+      text: text
+        .replace(/\r\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim(),
       metadata: { filename, mimeType: mimeType ?? ext, extension: ext },
     };
   }
@@ -63,7 +66,9 @@ export class DocumentParser {
       const result = await (parsePdf as (b: Buffer) => Promise<{ text: string }>)(buffer);
       return result.text ?? '';
     } catch (err) {
-      throw new Error(`PDF 解析失败（可选依赖 pdf-parse 不可用）：${err instanceof Error ? err.message : err}`);
+      throw new Error(
+        `PDF 解析失败（可选依赖 pdf-parse 不可用）：${err instanceof Error ? err.message : err}`,
+      );
     }
   }
 
@@ -71,11 +76,14 @@ export class DocumentParser {
     try {
       const mod = await import('mammoth');
       const mammoth = (mod as { default?: unknown }).default ?? mod;
-      const result = await (mammoth as { extractRawText: (o: { buffer: Buffer }) => Promise<{ value: string }> })
-        .extractRawText({ buffer });
+      const result = await (
+        mammoth as { extractRawText: (o: { buffer: Buffer }) => Promise<{ value: string }> }
+      ).extractRawText({ buffer });
       return result.value ?? '';
     } catch (err) {
-      throw new Error(`DOCX 解析失败（可选依赖 mammoth 不可用）：${err instanceof Error ? err.message : err}`);
+      throw new Error(
+        `DOCX 解析失败（可选依赖 mammoth 不可用）：${err instanceof Error ? err.message : err}`,
+      );
     }
   }
 

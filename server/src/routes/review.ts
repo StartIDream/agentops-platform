@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { db } from '../db/client.js';
+import { governanceRepository } from '../db/repositories/GovernanceRepository.js';
 import { ok, fail } from '../utils/response.js';
 import { requireTenant } from '../middleware/auth.js';
 import { reviewService } from '../core/review/ReviewService.js';
@@ -31,7 +31,11 @@ function decide(req: Request, res: Response, decision: 'approved' | 'rejected') 
   if (record.status !== 'pending') return fail(res, 40901, 409, '该审批已处理');
   const oked = reviewService.decide(req.params.id, decision, req.user?.id, note);
   if (!oked) return fail(res, 40901, 409, '审批处理失败');
-  ok(res, { reviewId: req.params.id, status: decision }, decision === 'approved' ? '已批准' : '已拒绝');
+  ok(
+    res,
+    { reviewId: req.params.id, status: decision },
+    decision === 'approved' ? '已批准' : '已拒绝',
+  );
 }
 
 reviewRouter.post('/queue/:id/approve', (req, res) => decide(req, res, 'approved'));
@@ -39,6 +43,6 @@ reviewRouter.post('/queue/:id/reject', (req, res) => decide(req, res, 'rejected'
 
 reviewRouter.get('/audit', (req, res) => {
   const tenantId = requireTenant(req);
-  const list = db.prepare('SELECT * FROM guardrail_events WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').all(tenantId);
+  const list = governanceRepository.listAuditLogs(tenantId, 100);
   ok(res, { list, total: list.length, page: 1, pageSize: 100, hasMore: false });
 });
