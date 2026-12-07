@@ -50,6 +50,26 @@ jobs:
         working-directory: web
         run: npm run build
 
+  ai-service:
+    name: Python AI service (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Install AI service dependencies
+        working-directory: ai-service
+        run: pip install -r requirements.txt
+
+      - name: Run pytest (SSE contract / guardrail / prompt / A-B / RAG)
+        working-directory: ai-service
+        run: python -m pytest
+
   eval-gate:
     name: LLM-as-Judge eval gate (Mock LLM)
     runs-on: ubuntu-latest

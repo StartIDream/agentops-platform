@@ -7,11 +7,15 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1f3a5f)](https://langchain-ai.github.io/langgraph/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-一个**可运行、可观测、可评测**的 Agent 应用开发平台。从零实现 ReAct 运行时、工具执行链、RAG 混合检索、全链路 Trace 与安全护栏，并配套 LLM-as-Judge 自动评测与 CI 门禁。
+一个**可运行、可观测、可评测**的 Agent 应用开发平台。从零实现 ReAct 运行时、工具执行链、RAG 混合检索、全链路 Trace 与安全护栏，并配套 LLM-as-Judge 自动评测与 CI 门禁。阶段 B 起新增 Python AI 服务（LangGraph + LangChain），支持 **Node 自研 / LangGraph 双引擎切换**与 Prompt 模板 / 版本 / A-B 实验闭环。
 
-**技术栈**：Express · TypeScript · SQLite · React 18 · TDesign · Vite · Docker Compose
+**技术栈**：Express · TypeScript · SQLite · React 18 · TDesign · Vite · **Python FastAPI · LangGraph · LangChain** · Docker Compose
+
+> **为什么是三种语言？**（目标架构，见 `AgentOps_JD对齐改进方案.md`）Java 承担企业级业务底座、Python 承担 AI 图编排与 Prompt 实验、Node 承担实时流式编排与 BFF；这是「各司其职 + 异构链路可观测」的架构决策，而非技术栈堆砌。**当前仓库仅落地 Node + Python 两翼**：二者通过 W3C `traceparent` 透传打通链路（可见 `server/src/core/agent/EngineRouter.ts` 与 `ai-service/app/core/otel.py`）；Java 网关、MySQL、Redis、RabbitMQ 以及 Jaeger / Grafana 属于方案阶段 C / D 的**目标态，代码尚未落地**。
 
 > 完整设计方案、接口规范与数据库说明见 [`docs/`](./docs/)。
 
@@ -79,6 +83,26 @@ flowchart TB
     DB -.-> EV[EvalService<br/>LLM-as-Judge · CI 门禁]
     TR -.-> W
 ```
+
+### 阶段 B：双引擎 + Prompt 平台
+
+```mermaid
+flowchart LR
+    W[React 前端<br/>零改动] -->|POST /messages| ER{EngineRouter<br/>AGENT_ENGINE}
+    ER -->|node| N[Node AgentRuntime<br/>自研 ReAct while 循环]
+    ER -->|langgraph| P[EngineRouter 转发<br/>SSE 字节级透传]
+    P --> A[ai-service FastAPI]
+    A --> AG[LangGraph StateGraph<br/>guardrail_in → retrieve → agent<br/>→ tools → guardrail_out]
+    AG --> IC[interrupt 人工确认<br/>Command resume 断点续跑]
+    AG --> PR[Prompt 中心<br/>Jinja2 版本链 diff 回滚]
+    AG --> AB[A/B 实验<br/>Welch t-test 自动晋升]
+    A -.->|traceparent| N
+    N --> DB[(SQLite)]
+    A -.->|消息落库| DB
+```
+
+- **双引擎对比报告**：[`server/reports/engine-comparison.md`](./server/reports/engine-comparison.md)（100 条黄金集真实数字）
+- Python 服务详见 [`ai-service/README.md`](./ai-service/README.md)
 
 ## 界面预览
 
@@ -154,6 +178,27 @@ curl http://localhost:3000/health
 
 在页面点击「新建会话」，然后问：**「我的订单 202411001 到哪了？」**
 你会看到：思考过程 → `query_order` 工具调用 → 工具返回订单数据 → 流式生成回答 → 右侧执行过程面板实时列出每个 SSE 事件。
+
+### 切换到 LangGraph 引擎（阶段 B）
+
+默认使用 Node 自研引擎。要切换到 Python LangGraph 引擎，前端**零改动**：
+
+```bash
+# 终端 1：启动 Python AI 服务
+cd ai-service
+uv venv .venv --python 3.11 && uv pip install -r requirements.txt
+.venv/Scripts/python.exe -m uvicorn app.main:app --port 8000
+
+# 终端 2：以 langgraph 模式启动 Node 服务
+cd server
+AGENT_ENGINE=langgraph npm run dev
+
+# 验证
+curl http://localhost:3000/health   # data.engine 应为 "langgraph"
+curl http://localhost:8000/v1/health
+```
+
+此时在前端发任意消息，SSE 事件由 Python 图产出、经 Node 字节级透传，界面与 Node 引擎完全一致。敏感工具（退款）会触发 `review_required`，调用 `POST http://localhost:8000/v1/chat/review/{id}/approve` 审批后断点续跑。
 
 ---
 
@@ -265,7 +310,7 @@ docker compose down              # 停止
 4. 「A/B 对比」选两次运行，看各指标差值与逐用例分数变化——这是 Prompt 迭代的回归依据。
 5. CI 门禁：`cd server && npm run eval -- --threshold 0.7`，通过退出码 0，未通过退出码 1，报告写入 `server/reports/eval-latest.md`。
 
-**实测量化结果**：黄金测试集 10 条，通过率 **90%**、平均分 **0.866**、正确性 0.859、相关性 0.804、无幻觉 0.900；未通过用例「哪些商品不支持无理由退款」得分 0.541——评测确实能暴露真实质量问题。Trace 侧实测平均延迟 3575ms、P95 10857ms（含人工确认等待）、估算成本 ¥0.0019/22 次请求。
+**实测量化结果**：黄金测试集 **100 条**，Node 引擎通过率 **86%**、平均分 **0.814**（详见 `server/reports/eval-latest.md`）；LangGraph 引擎通过率 **83%**、Judge 均分 **0.820**（详见 `server/reports/engine-comparison.md`）。评测确实能暴露真实质量问题，双引擎数字均为真实运行所得。Trace 侧实测平均延迟 3575ms、P95 10857ms（含人工确认等待）、估算成本 ¥0.0019/22 次请求。
 
 ###  安全护栏演示路径
 
@@ -312,6 +357,22 @@ npm run eval -- --threshold 0.7  # 100 条黄金集评测门禁
 - `npm run prepare` 安装 Husky pre-commit，通过 lint-staged 对暂存的 TS 文件做检查。
 - 首次启动评测时 `initDb()` 自动补齐 Demo 知识库种子（活跃版本 + 5 个 FAQ 分块），
   使 RAG 链路在真实后端即可验证，无需先在前端演示数据里查看。
+
+### 阶段 B · Python AI 服务
+
+```bash
+cd ai-service
+uv venv .venv --python 3.11 && uv pip install -r requirements.txt
+.venv/Scripts/python.exe -m pytest                    # 22 用例：SSE 契约/护栏/Prompt/A-B/RAG
+.venv/Scripts/python.exe scripts/compare_engines.py   # 100 条黄金集双引擎对比
+```
+
+- LangGraph `StateGraph` 取代隐式 while 循环：guardrail_in → retrieve → agent → tools → guardrail_out；
+  敏感工具经 `interrupt` 转人工，审批后 `Command(resume)` 断点续跑。
+- Prompt 中心：Jinja2 变量插值 + sha256 版本链 + unified diff + prod/canary 发布 + 一键回滚；
+  6 处原硬编码 Prompt 已迁入 registry。
+- A/B 实验：稳定哈希分流 + Welch t-test + bootstrap 95% CI，p<0.05 且 lift>2% 自动晋升 prod。
+- 双引擎对比报告：`server/reports/engine-comparison.md`（同批用例、同 Judge 算法、同 RAG 语料的真实数字）。
 
 ---
 

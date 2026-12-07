@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid';
 import { ok, fail } from '../utils/response.js';
 import { requireTenant } from '../middleware/auth.js';
 import { agentRuntime } from '../core/agent/AgentRuntime.js';
+import { engineRouter } from '../core/agent/EngineRouter.js';
 import { agentRepository } from '../db/repositories/AgentRepository.js';
 import { conversationRepository } from '../db/repositories/ConversationRepository.js';
 import type { StreamEvent } from '../types/index.js';
@@ -93,6 +94,22 @@ conversationsRouter.post('/:id/messages', async (req, res) => {
     content: parsed.data.content,
   });
   conversationRepository.incrementMessageCount(conv.id);
+
+  // 阶段 B 双引擎：langgraph 模式下转发到 Python ai-service，SSE 透传，前端零改动
+  if (engineRouter.enabled) {
+    return engineRouter.proxy(
+      {
+        conversationId: conv.id,
+        tenantId,
+        agentId: agent.id,
+        userId: req.user?.id ?? null,
+        content: parsed.data.content,
+        stream: parsed.data.stream,
+      },
+      req,
+      res,
+    );
+  }
 
   if (!parsed.data.stream) {
     // 非流式：收集所有事件后一次性返回

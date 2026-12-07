@@ -36,6 +36,10 @@ export const config = {
   maxReactSteps: intEnv('MAX_REACT_STEPS', 8),
   toolTimeoutMs: intEnv('TOOL_TIMEOUT_MS', 10000),
 
+  // 阶段 B 双引擎：node = 自研 AgentRuntime；langgraph = 转发到 Python ai-service
+  agentEngine: process.env.AGENT_ENGINE === 'langgraph' ? 'langgraph' : 'node',
+  aiServiceUrl: process.env.AI_SERVICE_URL ?? 'http://127.0.0.1:8000',
+
   // RAG / 检索
   embeddingModel: process.env.EMBEDDING_MODEL ?? 'text-embedding-3-small',
   embeddingDimensions: intEnv('EMBEDDING_DIMENSIONS', 256),

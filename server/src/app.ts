@@ -13,6 +13,7 @@ import { evalRouter } from './routes/eval.js';
 import { guardrailRouter } from './routes/guardrail.js';
 import { ApiError } from './types/index.js';
 import { fail, ok } from './utils/response.js';
+import { config } from './config/index.js';
 
 export function createApp() {
   const app = express();
@@ -20,7 +21,12 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/health', (_req, res) => {
-    ok(res, { status: 'ok', timestamp: new Date().toISOString() });
+    ok(res, {
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      engine: config.agentEngine,
+      aiServiceUrl: config.agentEngine === 'langgraph' ? config.aiServiceUrl : undefined,
+    });
   });
 
   // 认证中间件必须先于 authRouter：/me 等身份接口同样需要有效凭证，
