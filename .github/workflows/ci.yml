@@ -131,7 +131,10 @@ jobs:
           python -c "import yaml, json; [yaml.safe_load(open(f)) for f in ['observability/otel-collector-config.yaml','observability/prometheus/prometheus.yml','observability/grafana/datasources/datasources.yml','observability/grafana/dashboards/dashboards.yml']]; json.load(open('observability/grafana/dashboards/agentops.json')); print('configs OK')"
 
       - name: Validate docker compose (all profiles)
-        run: docker compose --profile observability config --quiet
+        run: |
+          # .env 含密钥不入仓库；compose 的 server 服务引用了它，校验时创建空占位文件
+          touch .env
+          docker compose --profile observability config --quiet
 
       - uses: actions/setup-node@v4
         with:
