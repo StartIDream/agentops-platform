@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from ...core.otel import current_trace_id, parse_traceparent
+from ...core.otel import current_trace_id, parse_traceparent, record
 from ...deps import get_services
 from ...schemas.chat import (
     ChatRequest,
@@ -97,19 +97,28 @@ async def chat_stream(req: ChatRequest, request: Request):
                     resuming = True
                     continue
 
+                latency_ms = int((time.perf_counter() - started) * 1000)
+                status = "blocked" if final.get("guardrail_blocked") else "success"
+                record("requests", 1, engine="langgraph", status=status)
+                record("latency", latency_ms, engine="langgraph", status=status)
+
                 # 与 Node 侧一致：输入护栏拦截只发 error，不发 done
                 if not final.get("guardrail_blocked"):
                     usage = final.get("final_usage") or {"promptTokens": 0, "completionTokens": 0}
+                    record("tokens", usage.get("promptTokens", 0), kind="prompt")
+                    record("tokens", usage.get("completionTokens", 0), kind="completion")
+                    record("cost", _cost_cny(usage), engine="langgraph")
                     sink.put_nowait({
                         "type": "done",
                         "messageId": f"msg_{uuid.uuid4().hex[:12]}",
                         "usage": usage,
                         "cost": _cost_cny(usage),
-                        "latencyMs": int((time.perf_counter() - started) * 1000),
+                        "latencyMs": latency_ms,
                         "lowConfidence": bool(final.get("low_confidence", False)),
                     })
                 break
         except Exception as exc:
+            record("requests", 1, engine="langgraph", status="error")
             sink.put_nowait({"type": "error", "code": 50001, "message": str(exc)})
         finally:
             sink.put_nowait(None)

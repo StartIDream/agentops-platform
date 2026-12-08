@@ -14,6 +14,7 @@ import { guardrailRouter } from './routes/guardrail.js';
 import { ApiError } from './types/index.js';
 import { fail, ok } from './utils/response.js';
 import { config } from './config/index.js';
+import { renderMetrics } from './observability/metrics.js';
 
 export function createApp() {
   const app = express();
@@ -27,6 +28,14 @@ export function createApp() {
       engine: config.agentEngine,
       aiServiceUrl: config.agentEngine === 'langgraph' ? config.aiServiceUrl : undefined,
     });
+  });
+
+  // 阶段 D：Prometheus 抓取端点。放在鉴权之前，供 Collector/Prometheus 无凭证抓取；
+  // 仅暴露聚合统计，不含原始对话内容。tenant 查询参数隔离租户，默认 demo。
+  app.get('/metrics', (req, res) => {
+    const tenant = typeof req.query.tenant === 'string' ? req.query.tenant : 'demo';
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.send(renderMetrics(tenant));
   });
 
   // 认证中间件必须先于 authRouter：/me 等身份接口同样需要有效凭证，

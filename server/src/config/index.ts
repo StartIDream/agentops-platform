@@ -40,6 +40,10 @@ export const config = {
   agentEngine: process.env.AGENT_ENGINE === 'langgraph' ? 'langgraph' : 'node',
   aiServiceUrl: process.env.AI_SERVICE_URL ?? 'http://127.0.0.1:8000',
 
+  // 阶段 D 可观测：未配置 OTLP endpoint 时 OTel 全部 no-op
+  otlpEndpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? '',
+  otelServiceName: process.env.OTEL_SERVICE_NAME ?? 'agentops-node',
+
   // RAG / 检索
   embeddingModel: process.env.EMBEDDING_MODEL ?? 'text-embedding-3-small',
   embeddingDimensions: intEnv('EMBEDDING_DIMENSIONS', 256),

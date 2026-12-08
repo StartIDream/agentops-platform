@@ -9,6 +9,10 @@ services:
       - "3000:3000"
     env_file:
       - .env
+    # 阶段 D：把 Collector 地址透传给 Node SDK（未配置 OTel 时 SDK 自动 no-op）
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
+      OTEL_SERVICE_NAME: agentops-node
     volumes:
       - ./data:/app/data
     restart: unless-stopped
@@ -30,3 +34,84 @@ services:
     depends_on:
       - server
     restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # 阶段 D · 跨语言统一可观测栈：docker compose --profile observability up -d
+  # ---------------------------------------------------------------------------
+  otel-collector:
+    image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.111.0}
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./observability/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC（Java/Node/Python 上报入口）
+      - "4318:4318"   # OTLP HTTP
+      - "8889:8889"   # Prometheus metrics 出口
+    depends_on:
+      - jaeger
+    profiles: ["observability"]
+
+  jaeger:
+    image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:1.57}
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"  # Jaeger UI
+    profiles: ["observability"]
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v2.53.0}
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - otel-collector
+    profiles: ["observability"]
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana:11.1.0}
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+      - jaeger
+    profiles: ["observability"]
+
+  # Java 网关：无侵入 javaagent 挂载（需先 mvn package 生成 fat jar）
+  platform-gateway:
+    build:
+      context: ./platform-service
+      dockerfile: platform-gateway/Dockerfile
+      args:
+        JAVA_IMAGE: ${JAVA_IMAGE:-eclipse-temurin:17-jre-jammy}
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAME: platform-gateway
+      PORT: 8081
+      JWT_SECRET: ${JWT_SECRET:-agentops-docker-secret-must-be-32-bytes-minimum}
+      FLYWAY_ENABLED: "false"
+      SQL_INIT_MODE: always
+      SQL_INIT_SCHEMA: classpath:db/h2-schema.sql
+      DB_DRIVER: org.h2.Driver
+      DB_URL: jdbc:h2:mem:agentops;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+      DB_USER: sa
+      DB_PASSWORD: ""
+    ports:
+      - "8081:8081"
+    depends_on:
+      - otel-collector
+    profiles: ["observability"]
+
+volumes:
+  prometheus-data:
+  grafana-data:

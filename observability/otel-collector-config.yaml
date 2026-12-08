@@ -1,0 +1,62 @@
+# 阶段 D · OTel Collector：三语言统一采集入口
+# Java(javaagent) / Node(NodeSDK) / Python(OTLP exporter) → 本 Collector → Jaeger + Prometheus
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 5s
+  resource:
+    attributes:
+      # 缺 service.name 时兜底，避免 Jaeger 里出现空服务
+      - key: service.name
+        value: unknown-service
+        action: insert
+
+connectors:
+  spanmetrics:
+    # RED 指标：由所有语言的 span 统一生成，口径一致（调用数/错误数/延迟分布）
+    metrics_flush_interval: 5s
+    dimensions:
+      - name: agentops.kind
+        description: 自研 span 类型（agent/llm/tool/guardrail/retrieval）作为指标维度
+    histogram:
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s]
+
+exporters:
+  # Trace → Jaeger（OTLP 原生，Jaeger 1.57+ 支持 OTLP 直接接收）
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  # Metrics → Prometheus（spanmetrics RED + 各语言业务指标）
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    namespace: agentops
+    resource_to_telemetry_conversion:
+      enabled: true
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      # spanmetrics 同时是此 pipeline 的出口（收 span）与 metrics pipeline 的入口（出 metric）
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [otlp/jaeger, spanmetrics]
+    metrics:
+      # otlp 接收各语言业务指标（agentops.tokens/cost/guardrail/tools）
+      # spanmetrics 接收由 span 生成的 RED 指标
+      receivers: [otlp, spanmetrics]
+      processors: [batch]
+      exporters: [prometheus, debug]
+  telemetry:
+    logs:
+      level: info

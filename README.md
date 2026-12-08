@@ -13,9 +13,9 @@
 
 一个**可运行、可观测、可评测**的 Agent 应用开发平台。从零实现 ReAct 运行时、工具执行链、RAG 混合检索、全链路 Trace 与安全护栏，并配套 LLM-as-Judge 自动评测与 CI 门禁。阶段 B 起新增 Python AI 服务（LangGraph + LangChain），支持 **Node 自研 / LangGraph 双引擎切换**与 Prompt 模板 / 版本 / A-B 实验闭环。
 
-**技术栈**：Express · TypeScript · SQLite · React 18 · TDesign · Vite · **Python FastAPI · LangGraph · LangChain** · Docker Compose
+**技术栈**：Express · TypeScript · SQLite · React 18 · TDesign · Vite · **Python FastAPI · LangGraph · LangChain** · **Spring Boot 3 (JDK 17)** · **OpenTelemetry · Jaeger · Prometheus · Grafana** · Docker Compose
 
-> **为什么是三种语言？**（架构决策，见 `AgentOps_JD对齐改进方案.md`）Java 承担企业级业务底座、Python 承担 AI 图编排与 Prompt 实验、Node 承担实时流式编排与 BFF；这是「各司其职 + 异构链路可观测」的架构决策，而非技术栈堆砌。**三侧均已落地**：Node + Python 通过 W3C `traceparent` 透传打通链路（`server/src/core/agent/EngineRouter.ts`、`ai-service/app/core/otel.py`），Java 侧 `platform-service` 的 W3C 拦截器续接同一 TraceId（`platform-common/.../TraceIdInterceptor.java`）。Jaeger / Grafana 属于方案阶段 D 的**目标态，尚未落地**。
+> **为什么是三种语言？**（架构决策，见 `AgentOps_JD对齐改进方案.md`）Java 承担企业级业务底座、Python 承担 AI 图编排与 Prompt 实验、Node 承担实时流式编排与 BFF；这是「各司其职 + 异构链路可观测」的架构决策，而非技术栈堆砌。**三侧均由 OpenTelemetry 统一采集**：Java 通过 `-javaagent` 无侵入挂载、Node 通过 `@opentelemetry/sdk-node` 自动插桩、Python 通过 OTLP exporter + propagator 恢复 remote parent，三者经 W3C `traceparent` 串成同一 traceId，在 Jaeger 里呈现为一条完整瀑布图（见下方「阶段 D」）。未配置 OTLP endpoint 时三端全部降级为透传/no-op，零外部依赖。
 
 > 完整设计方案、接口规范与数据库说明见 [`docs/`](./docs/)。
 
@@ -131,7 +131,37 @@ java -jar platform-gateway/target/platform-gateway-0.1.0-SNAPSHOT.jar \
 # → curl http://localhost:8081/health
 ```
 
-> 边界说明：Redis / RabbitMQ 消费者用 `task.mq.enabled` / `task.idempotency` 开关控制，**默认关闭**（无需外部中间件即可跑测试）；`docs/jvm-tuning.md` 记录了线程池参数与 GC 参数，**压测前后数字标注为「待测」，未编造**。Jaeger / Grafana 仍属阶段 D。
+> 边界说明：Redis / RabbitMQ 消费者用 `task.mq.enabled` / `task.idempotency` 开关控制，**默认关闭**（无需外部中间件即可跑测试）；`docs/jvm-tuning.md` 记录了线程池参数与 GC 参数，**压测前后数字标注为「待测」，未编造**。
+
+### 阶段 D：跨语言统一可观测（OTel + Jaeger + Grafana）
+
+三语言用 **OpenTelemetry + W3C `traceparent`** 串成同一条链路，把「三语言并存」从技术栈问题变成**异构服务全链路可观测**的加分项：
+
+| 服务 | 接入方式 | service.name |
+|---|---|---|
+| Java 网关 | `-javaagent` 无侵入挂载（Spring MVC / RestTemplate / JDBC 自动插桩） | `platform-gateway` |
+| Node BFF | `@opentelemetry/sdk-node` + auto-instrumentations，自研 Span 映射为 OTel 子 Span | `agentops-node` |
+| Python AI | OTLP exporter + `TraceContextTextMapPropagator` 从入站 traceparent 恢复 remote parent；LangGraph 每节点一个 Span | `agentops-ai-service` |
+
+链路：Java 拦截器注入 `traceparent` → Node propagator 透传 → Python 恢复 remote parent span context，三者共用同一 32-hex traceId，Jaeger 中呈现为一条完整瀑布图。自研 `TraceService`（业务视图）保留，OTel 作为标准采集层，**互补而非替换**。
+
+```bash
+# 1) 一键启动可观测栈（ Jaeger / Collector / Prometheus / Grafana；Java 网关需先 mvn package）
+cd platform-service && mvn -B -DskipTests package && cd ..
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317 docker compose --profile observability up -d
+
+# 2) 验证 traceparent 三端解析一致（无需 Docker）
+bash observability/scripts/verify-trace-propagation.sh
+
+# 3) 访问看板
+# Jaeger http://localhost:16686 · Prometheus http://localhost:9090 · Grafana http://localhost:3001 (admin/admin)
+```
+
+- **Grafana 预置看板** `observability/grafana/dashboards/agentops.json`：请求量、错误率、延迟 P50/P95/P99、Token 成本、护栏拦截率、工具成功率、三服务 Span 吞吐同图；
+- **指标口径**：RED（延迟/错误率/调用数）由 Collector `spanmetrics` connector 从所有语言的 Span 统一生成；Token 成本/护栏拦截/工具成功率由 Node `/metrics`（`renderMetrics`，读 SQLite 真实数据）与 Python OTLP 业务指标暴露；
+- **降级路径**：未配 `OTEL_EXPORTER_OTLP_ENDPOINT` 时，Node SDK 不启动、Python 仅透传、Java `TraceIdInterceptor` 独立工作，CI/离线演示零外部依赖。
+
+> **诚实边界**：三端解析一致性与 OTel span 父子继承已由自动化测试验证（Node vitest / Python pytest 内存 exporter / Java TraceContextTest）；**完整 Jaeger 瀑布图需 Docker 守护进程 + 三服务同时运行**才能截图，仓库提供了一键启动命令与验证脚本，未在 CI 中做容器级断言。
 
 ## 界面预览
 

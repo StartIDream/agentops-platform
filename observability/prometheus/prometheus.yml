@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # OTel Collector 暴露的 spanmetrics RED + 三语言业务指标
+  - job_name: otel-collector
+    static_configs:
+      - targets: ['otel-collector:8889']
+
+  # Node 业务视图指标（Token 成本 / 护栏拦截率 / 工具成功率，来自 SQLite 真实数据）
+  - job_name: agentops-node
+    static_configs:
+      - targets: ['server:3000']
+    metrics_path: /metrics
+
+  # Prometheus 自身健康
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

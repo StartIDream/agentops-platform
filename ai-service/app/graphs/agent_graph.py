@@ -13,7 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from ..chains.llm import LLMClient
-from ..core.otel import span
+from ..core.otel import record, span
 from ..prompts.registry import PromptRegistry
 from ..rag.retriever import HybridRetriever
 from .checkpointer import build_checkpointer
@@ -52,6 +52,8 @@ class AgentGraph:
     def _guardrail_in(self, state: AgentState) -> dict[str, Any]:
         with span("guardrail.input", {"stage": "input"}):
             result = check_input(state["input"], self.guardrail_config)
+            if result["matches"]:
+                record("guardrail", len(result["matches"]), stage="input", action="hit")
             for m in result["matches"]:
                 self._emit(state, {
                     "type": "guardrail", "stage": "input",
@@ -97,63 +99,64 @@ class AgentGraph:
             }
 
     async def _agent(self, state: AgentState) -> dict[str, Any]:
-        messages: list[dict[str, Any]] = [{"role": "user", "content": state["safe_input"]}]
-        for m in state.get("messages", []):
-            # add_messages reducer 会把 dict 转成 LangChain Message 对象
-            if hasattr(m, "to_json"):
-                payload = m.to_json()
-                role = {"human": "user", "ai": "assistant", "tool": "tool"}.get(
-                    str(payload.get("type", "")), str(payload.get("type", ""))
+        with span("llm.plan", {"node": "agent"}):
+            messages: list[dict[str, Any]] = [{"role": "user", "content": state["safe_input"]}]
+            for m in state.get("messages", []):
+                # add_messages reducer 会把 dict 转成 LangChain Message 对象
+                if hasattr(m, "to_json"):
+                    payload = m.to_json()
+                    role = {"human": "user", "ai": "assistant", "tool": "tool"}.get(
+                        str(payload.get("type", "")), str(payload.get("type", ""))
+                    )
+                    messages.append({
+                        "role": role,
+                        "content": payload.get("content", ""),
+                        **({"tool_call_id": payload.get("tool_call_id")} if role == "tool" else {}),
+                    })
+                elif isinstance(m, dict) and m.get("role") in ("assistant", "tool"):
+                    messages.append(m)
+
+            prompt_name = "rag_answer"
+            # A/B 分流由 API 层预计算后写入 state（纯 int/str，可被 checkpointer 序列化）
+            version_id = state.get("ab_version_id") or state.get("prompt_version_id")
+            try:
+                system_prompt, used_vid, variant = self.registry.resolve(
+                    prompt_name,
+                    {"context": "\n\n".join(state.get("_rag_context", [])), "question": state["safe_input"]},
+                    version_id=version_id,
                 )
-                messages.append({
-                    "role": role,
-                    "content": payload.get("content", ""),
-                    **({"tool_call_id": payload.get("tool_call_id")} if role == "tool" else {}),
+            except Exception:
+                system_prompt = (
+                    "你是专业售后客服助手。基于知识库回答并标注引用，不确定时建议联系人工客服。"
+                )
+                used_vid, variant = None, None
+
+            tools = [t for t in TOOL_SCHEMAS if t["name"] in ("query_order", "apply_refund", "search_knowledge")]
+            result = await self.llm.chat(
+                [{"role": "system", "content": system_prompt}] + messages,
+                tools=tools,
+                on_token=lambda d: self._emit(state, {"type": "token", "delta": d}),
+                on_thinking=lambda d: self._emit(state, {"type": "thinking", "delta": d}),
+            )
+            tool_calls = []
+            for call in result.tool_calls:
+                args = call.get("arguments") or {}
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except (ValueError, TypeError):
+                        args = {}
+                tool_calls.append({**call, "arguments": args})
+                self._emit(state, {
+                    "type": "tool_call", "toolName": call["name"],
+                    "arguments": args, "executionId": call.get("id", ""),
                 })
-            elif isinstance(m, dict) and m.get("role") in ("assistant", "tool"):
-                messages.append(m)
-
-        prompt_name = "rag_answer"
-        # A/B 分流由 API 层预计算后写入 state（纯 int/str，可被 checkpointer 序列化）
-        version_id = state.get("ab_version_id") or state.get("prompt_version_id")
-        try:
-            system_prompt, used_vid, variant = self.registry.resolve(
-                prompt_name,
-                {"context": "\n\n".join(state.get("_rag_context", [])), "question": state["safe_input"]},
-                version_id=version_id,
-            )
-        except Exception:
-            system_prompt = (
-                "你是专业售后客服助手。基于知识库回答并标注引用，不确定时建议联系人工客服。"
-            )
-            used_vid, variant = None, None
-
-        tools = [t for t in TOOL_SCHEMAS if t["name"] in ("query_order", "apply_refund", "search_knowledge")]
-        result = await self.llm.chat(
-            [{"role": "system", "content": system_prompt}] + messages,
-            tools=tools,
-            on_token=lambda d: self._emit(state, {"type": "token", "delta": d}),
-            on_thinking=lambda d: self._emit(state, {"type": "thinking", "delta": d}),
-        )
-        tool_calls = []
-        for call in result.tool_calls:
-            args = call.get("arguments") or {}
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except (ValueError, TypeError):
-                    args = {}
-            tool_calls.append({**call, "arguments": args})
-            self._emit(state, {
-                "type": "tool_call", "toolName": call["name"],
-                "arguments": args, "executionId": call.get("id", ""),
-            })
-        return {
-            "tool_calls": tool_calls,
-            "_prompt_version_id": used_vid,
-            "ab_variant": variant,
-            "_usage": result.usage,
-        }
+            return {
+                "tool_calls": tool_calls,
+                "_prompt_version_id": used_vid,
+                "ab_variant": variant,
+                "_usage": result.usage,
+            }
 
     def _tools(self, state: AgentState) -> dict[str, Any]:
         """敏感工具前 interrupt：暂停图，等待人工审批后 Command(resume=...) 恢复。"""
@@ -192,24 +195,26 @@ class AgentGraph:
             state["review_approved"] = True
 
         results: list[dict[str, Any]] = []
-        for call in pending:
-            name, args = call["name"], call.get("arguments") or {}
-            error = validate_call(name, args, [])
-            if error:
-                result: Any = {"error": error}
-                status = "blocked"
-            else:
-                result = execute_tool(name, args)
-                status = "success"
-            rid = call.get("id", "")
-            self._emit(state, {
-                "type": "tool_result", "executionId": rid,
-                "result": result, "status": status,
-            })
-            results.append({
-                "tool_call_id": rid, "name": name,
-                "result": result, "status": status, "_done": True,
-            })
+        with span("tools.execute", {"node": "tools", "count": len(pending)}):
+            for call in pending:
+                name, args = call["name"], call.get("arguments") or {}
+                error = validate_call(name, args, [])
+                if error:
+                    result: Any = {"error": error}
+                    status = "blocked"
+                else:
+                    result = execute_tool(name, args)
+                    status = "success"
+                record("tools", 1, tool=name, status=status)
+                rid = call.get("id", "")
+                self._emit(state, {
+                    "type": "tool_result", "executionId": rid,
+                    "result": result, "status": status,
+                })
+                results.append({
+                    "tool_call_id": rid, "name": name,
+                    "result": result, "status": status, "_done": True,
+                })
         return {
             "tool_results": results,
             "messages": [{"role": "assistant", "content": ""}]
@@ -254,6 +259,10 @@ class AgentGraph:
                 self._emit(state, {"type": "token", "delta": warning})
 
             checked = check_output(content, self.guardrail_config)
+            if checked["matches"]:
+                record("guardrail", len(checked["matches"]), stage="output", action="hit")
+            if checked["blocked"]:
+                record("guardrail", 1, stage="output", action="blocked")
             for m in checked["matches"]:
                 self._emit(state, {
                     "type": "guardrail", "stage": "output",

@@ -34,6 +34,30 @@ java -Xms512m -Xmx512m \
 - `UseG1GC` + `MaxGCPauseMillis=200`：面向响应延迟，配合 SSE 长连接。
 - `-Xlog:gc*`：结构化 GC 日志，供 GCViewer / GCeasy 分析 Young GC 频率与 Full GC 毛刺。
 
+## 2.5 阶段 D · OTel javaagent 无侵入挂载
+
+Java 网关用 `-javaagent` 无侵入挂载 OTel agent，无需改一行业务代码即可让 Spring MVC /
+RestTemplate / JDBC 自动产生 Span，并接入 W3C `traceparent` 贯通链路。
+
+```bash
+# 方式一：启动脚本（首次自动下载 javaagent，已 gitignore 到 scripts/.agent/）
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 ./scripts/start-with-otel.sh
+
+# 方式二：显式 -javaagent（可叠加上面的 GC 参数）
+java -javaagent:scripts/.agent/opentelemetry-javaagent.jar \
+  -Dotel.service.name=platform-gateway \
+  -Dotel.exporter.otlp.endpoint=http://localhost:4317 \
+  -jar platform-gateway/target/platform-gateway-0.1.0-SNAPSHOT.jar
+```
+
+- `service.name=platform-gateway`，与 Node(`agentops-node`)、Python(`agentops-ai-service`)
+  在 Jaeger 里呈现为同一条 Trace 的三段 Span；
+- **降级路径保留**：未装 javaagent 或未配 endpoint 时，`TraceIdInterceptor` 仍独立生成 /
+  透传 traceparent（见 platform-common），保证链路不因缺 agent 而断裂；
+- `docker compose --profile observability up -d platform-gateway` 使用带 agent 的镜像；
+- javaagent 默认关闭 metrics/logs exporter，避免与 Prometheus 业务指标重复；如需 JVM 指标
+  可设 `OTEL_METRICS_EXPORTER=otlp`。
+
 ## 3. 待回填的压测数据（占位，禁止编造）
 
 | 场景 | 串行 P95 | 并行 P95 | Young GC 频率 | Full GC | 堆峰值 |

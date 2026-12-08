@@ -112,3 +112,36 @@ jobs:
       - name: Run evaluation gate
         working-directory: server
         run: npm run eval -- --threshold 0.7
+
+  observability:
+    name: Observability configs & cross-language trace propagation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PyYAML for config validation
+        run: pip install pyyaml
+
+      - name: Validate YAML / JSON configs
+        run: |
+          python -c "import yaml, json; [yaml.safe_load(open(f)) for f in ['observability/otel-collector-config.yaml','observability/prometheus/prometheus.yml','observability/grafana/datasources/datasources.yml','observability/grafana/dashboards/dashboards.yml']]; json.load(open('observability/grafana/dashboards/agentops.json')); print('configs OK')"
+
+      - name: Validate docker compose (all profiles)
+        run: docker compose --profile observability config --quiet
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Build server (needed for dist observability module)
+        working-directory: server
+        run: npm ci && npm run build
+
+      - name: Verify Node/Python traceparent parse the same traceId
+        run: bash observability/scripts/verify-trace-propagation.sh

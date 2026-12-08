@@ -4,6 +4,7 @@ import {
   modelPricingRepository,
 } from '../../db/repositories/ModelPricingRepository.js';
 import { traceRepository } from '../../db/repositories/TraceRepository.js';
+import { withOtelSpan } from '../../observability/otel.js';
 import { traceStorage, type TraceContextValue } from './TraceContext.js';
 
 export interface SpanFinishExtra {
@@ -82,13 +83,20 @@ export class Tracer {
           error: extra.error ?? null,
         });
       },
-      run: <T>(fn: () => T | Promise<T>): T | Promise<T> =>
-        traceStorage.run(
-          ctx
-            ? { ...ctx, currentSpanId: spanId }
-            : { traceId: '', tenantId: '', currentSpanId: spanId },
-          fn,
-        ),
+      run: <T>(fn: () => T | Promise<T>): T | Promise<T> => {
+        const businessRun = <R>(inner: () => R | Promise<R>) =>
+          traceStorage.run(
+            ctx
+              ? { ...ctx, currentSpanId: spanId }
+              : { traceId: '', tenantId: '', currentSpanId: spanId },
+            inner,
+          );
+        // 阶段 D：把自研 Span 映射为 OTel 子 Span；未启用 OTel 时 withOtelSpan 为 no-op。
+        // 自研 traceId 作为 attribute 关联业务视图（TraceService）与标准采集层（Jaeger）。
+        return withOtelSpan(name, { 'agentops.kind': kind, 'agentops.span_id': spanId }, () =>
+          businessRun(fn),
+        );
+      },
     };
   }
 

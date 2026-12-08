@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { config } from '../../config/index.js';
 import { conversationRepository } from '../../db/repositories/ConversationRepository.js';
+import { outboundTraceparent } from '../../observability/otel.js';
 import { ok, fail } from '../../utils/response.js';
 import type { StreamEvent, Usage } from '../../types/index.js';
 
@@ -25,13 +26,9 @@ export class EngineRouter {
   }
 
   private traceparent(req: Request): string {
-    const incoming = req.headers.traceparent;
-    if (typeof incoming === 'string' && /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/i.test(incoming)) {
-      return incoming;
-    }
-    const traceId = randomBytes(16).toString('hex');
-    const spanId = randomBytes(8).toString('hex');
-    return `00-${traceId}-${spanId}-01`;
+    // SDK 启用时优先用 OTel propagator 从 active span 注入，继承 Java 传入的 traceId；
+    // 未启用时保留原有「有 incoming 则透传、否则新生成」逻辑（正则放宽到合法 sampled 标志）。
+    return outboundTraceparent(req.headers.traceparent);
   }
 
   async proxy(opts: ProxyOptions, req: Request, res: Response): Promise<void> {
