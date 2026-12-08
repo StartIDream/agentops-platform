@@ -70,6 +70,26 @@ jobs:
         working-directory: ai-service
         run: python -m pytest
 
+  java-service:
+    name: Java platform-service (Maven test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Run Maven tests
+        working-directory: platform-service
+        run: mvn -B test
+
+      - name: Package jar
+        working-directory: platform-service
+        run: mvn -B -DskipTests package
+
   eval-gate:
     name: LLM-as-Judge eval gate (Mock LLM)
     runs-on: ubuntu-latest

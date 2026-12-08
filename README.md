@@ -15,7 +15,7 @@
 
 **技术栈**：Express · TypeScript · SQLite · React 18 · TDesign · Vite · **Python FastAPI · LangGraph · LangChain** · Docker Compose
 
-> **为什么是三种语言？**（目标架构，见 `AgentOps_JD对齐改进方案.md`）Java 承担企业级业务底座、Python 承担 AI 图编排与 Prompt 实验、Node 承担实时流式编排与 BFF；这是「各司其职 + 异构链路可观测」的架构决策，而非技术栈堆砌。**当前仓库仅落地 Node + Python 两翼**：二者通过 W3C `traceparent` 透传打通链路（可见 `server/src/core/agent/EngineRouter.ts` 与 `ai-service/app/core/otel.py`）；Java 网关、MySQL、Redis、RabbitMQ 以及 Jaeger / Grafana 属于方案阶段 C / D 的**目标态，代码尚未落地**。
+> **为什么是三种语言？**（架构决策，见 `AgentOps_JD对齐改进方案.md`）Java 承担企业级业务底座、Python 承担 AI 图编排与 Prompt 实验、Node 承担实时流式编排与 BFF；这是「各司其职 + 异构链路可观测」的架构决策，而非技术栈堆砌。**三侧均已落地**：Node + Python 通过 W3C `traceparent` 透传打通链路（`server/src/core/agent/EngineRouter.ts`、`ai-service/app/core/otel.py`），Java 侧 `platform-service` 的 W3C 拦截器续接同一 TraceId（`platform-common/.../TraceIdInterceptor.java`）。Jaeger / Grafana 属于方案阶段 D 的**目标态，尚未落地**。
 
 > 完整设计方案、接口规范与数据库说明见 [`docs/`](./docs/)。
 
@@ -103,6 +103,35 @@ flowchart LR
 
 - **双引擎对比报告**：[`server/reports/engine-comparison.md`](./server/reports/engine-comparison.md)（100 条黄金集真实数字）
 - Python 服务详见 [`ai-service/README.md`](./ai-service/README.md)
+
+### 阶段 C：Java 业务底座
+
+`platform-service/` 是 Maven 多模块 Spring Boot 3 服务（JDK 17 + MyBatis-Plus），承担统一网关与业务底座：
+
+| 模块 | 职责 | 命中的 JD 落点 |
+|---|---|---|
+| `platform-common` | `R<T>` 统一响应、全局异常、W3C `traceparent` 拦截器、**责任链护栏**（注入→PII→敏感词→泄露→工具越权）、**策略模式**双引擎路由、**显式线程池**（有界队列 200 + CallerRunsPolicy）并行召回 RRF 融合 | 第 4 条（设计模式 / 多线程） |
+| `platform-auth` | JWT HS256 签发校验 + `ak_` API Key（SHA-256 摘要）双分支鉴权，BCrypt 兼容 Node 哈希 | 第 5 条 |
+| `platform-config` | Agent / Prompt / Guardrail 配置中心，配置域白名单 | 第 5 条 |
+| `platform-audit` | 审计日志落库与查询 | 第 5 条 |
+| `platform-task` | Redis 幂等 token（替代进程内 Map）、令牌桶限流、RabbitMQ 异步审计消费者（手动 ACK + 幂等 + DLQ） | 第 5 条 |
+| `platform-gateway` | 启动入口、健康检查、**Flyway V1 迁移**（users/api_keys/agent_configs/audit_logs/review_queue/idempotency 六表 InnoDB） | 第 4、5 条 |
+
+**真实验证**：7 个 Maven 模块 `mvn test` 全绿（21 个用例：责任链 / traceparent / JWT / RRF / 幂等 / MockMvc 健康检查）；`mvn package` 产出 46MB fat jar；实际启动 jar 后 `curl /health` 返回 `engine: node`，并验证 `#traceparent` 透传、无 token → 401。
+
+```bash
+# 需要 JDK 17 + Maven 3.9；本地无 MySQL 时用 H2 内存库启动
+cd platform-service
+mvn test
+mvn -DskipTests package
+java -jar platform-gateway/target/platform-gateway-0.1.0-SNAPSHOT.jar \
+  --spring.datasource.url="jdbc:h2:mem:agentops;MODE=MySQL;DB_CLOSE_DELAY=-1" \
+  --spring.datasource.driver-class-name=org.h2.Driver \
+  --spring.datasource.username=sa --spring.jwt.secret=">=32字节的密钥"
+# → curl http://localhost:8081/health
+```
+
+> 边界说明：Redis / RabbitMQ 消费者用 `task.mq.enabled` / `task.idempotency` 开关控制，**默认关闭**（无需外部中间件即可跑测试）；`docs/jvm-tuning.md` 记录了线程池参数与 GC 参数，**压测前后数字标注为「待测」，未编造**。Jaeger / Grafana 仍属阶段 D。
 
 ## 界面预览
 

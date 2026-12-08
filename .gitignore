@@ -30,6 +30,11 @@ server/data/
 .DS_Store
 Thumbs.db
 
+# Java / Maven (platform-service)
+target/
+*.class
+*.jar
+
 # IDE
 .vscode/
 .idea/

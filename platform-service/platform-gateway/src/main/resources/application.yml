@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: platform-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/agentops?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+  flyway:
+    enabled: ${FLYWAY_ENABLED:false}
+  sql:
+    init:
+      mode: ${SQL_INIT_MODE:always}
+      schema-locations: ${SQL_INIT_SCHEMA:classpath:db/h2-schema.sql}
+  jackson:
+    time-zone: Asia/Shanghai
+
+server:
+  port: ${PORT:8081}
+
+jwt:
+  secret: ${JWT_SECRET:agentops-local-dev-secret-must-be-32-bytes-minimum}
+  expire-ms: ${JWT_EXPIRE_MS:86400000}
+
+agent:
+  engine: ${AGENT_ENGINE:node}
+node:
+  service:
+    url: ${NODE_SERVICE_URL:http://127.0.0.1:3000}
+ai:
+  service:
+    url: ${AI_SERVICE_URL:http://127.0.0.1:8000}
+
+task:
+  idempotency: ${TASK_IDEMPOTENCY:memory}
+  rate-limit: ${TASK_RATE_LIMIT:none}
+  mq:
+    enabled: ${TASK_MQ_ENABLED:false}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: assign_id
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

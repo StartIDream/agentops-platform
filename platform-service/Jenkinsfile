@@ -1,0 +1,68 @@
+pipeline {
+    agent any
+
+    options {
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    environment {
+        JAVA_HOME = tool 'JDK17'
+        MAVEN_HOME = tool 'Maven3'
+        PATH = "${MAVEN_HOME}/bin:${JAVA_HOME}/bin:${PATH}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps { checkout scm }
+        }
+
+        stage('Unit & integration tests') {
+            steps {
+                dir('platform-service') {
+                    sh 'mvn -B test'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'platform-service/**/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                dir('platform-service') {
+                    sh 'mvn -B -DskipTests package'
+                }
+            }
+        }
+
+        stage('SonarQube') {
+            when { expression { env.SONAR_HOST_URL != null } }
+            steps {
+                dir('platform-service') {
+                    withSonarQubeEnv('sonarqube') {
+                        sh 'mvn -B sonar:sonar'
+                    }
+                }
+            }
+        }
+
+        stage('Docker build & push') {
+            when { expression { env.DOCKER_REGISTRY != null } }
+            steps {
+                dir('platform-service') {
+                    sh '''docker build -t ${DOCKER_REGISTRY}/agentops-platform-service:${BUILD_NUMBER} .
+                          docker push ${DOCKER_REGISTRY}/agentops-platform-service:${BUILD_NUMBER}'''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            echo "Build ${currentBuild.fullDisplayName}: ${currentBuild.result ?: 'RUNNING'}"
+        }
+    }
+}
