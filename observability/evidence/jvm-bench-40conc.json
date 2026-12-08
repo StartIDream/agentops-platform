@@ -1,0 +1,17 @@
+{
+  "url": "http://127.0.0.1:8099/health",
+  "concurrency": 40,
+  "duration_seconds": 20,
+  "total_requests": 72439,
+  "success": 72439,
+  "errors": {},
+  "rps": 3621.9,
+  "latency_ms": {
+    "p50": 10.35,
+    "p90": 15.15,
+    "p95": 17.51,
+    "p99": 25.67,
+    "max": 105.29,
+    "mean": 11.0
+  }
+}

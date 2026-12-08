@@ -3,12 +3,13 @@
 #   mvn -B -DskipTests package
 #   docker build -f platform-gateway/Dockerfile -t agentops-platform-gateway .
 ARG JAVA_IMAGE=eclipse-temurin:17-jre-jammy
-ARG OTEL_JAVAAGENT_VERSION=v2.7.0
+ARG OTEL_JAVAAGENT_VERSION=2.7.0
 
-FROM eclipse-temurin:17-jre-jammy AS agent-fetch
+FROM ${JAVA_IMAGE} AS agent-fetch
 ARG OTEL_JAVAAGENT_VERSION
+# 从 Maven Central 镜像下载（比 GitHub Releases 在国内部署更稳定；版本号不带 v 前缀）
 RUN curl -fL --retry 3 -o /opentelemetry-javaagent.jar \
-    "https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/${OTEL_JAVAAGENT_VERSION}/opentelemetry-javaagent.jar"
+    "https://maven.aliyun.com/repository/central/io/opentelemetry/javaagent/opentelemetry-javaagent/${OTEL_JAVAAGENT_VERSION}/opentelemetry-javaagent-${OTEL_JAVAAGENT_VERSION}.jar"
 
 FROM ${JAVA_IMAGE}
 WORKDIR /app

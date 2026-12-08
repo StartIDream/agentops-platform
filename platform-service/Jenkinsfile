@@ -53,7 +53,8 @@ pipeline {
             when { expression { env.DOCKER_REGISTRY != null } }
             steps {
                 dir('platform-service') {
-                    sh '''docker build -t ${DOCKER_REGISTRY}/agentops-platform-service:${BUILD_NUMBER} .
+                    // Dockerfile 位于 platform-gateway/，需显式 -f 指定（多阶段构建上下文仍为 platform-service）
+                    sh '''docker build -f platform-gateway/Dockerfile -t ${DOCKER_REGISTRY}/agentops-platform-service:${BUILD_NUMBER} .
                           docker push ${DOCKER_REGISTRY}/agentops-platform-service:${BUILD_NUMBER}'''
                 }
             }

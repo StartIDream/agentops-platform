@@ -114,10 +114,16 @@ flowchart LR
 | `platform-auth` | JWT HS256 签发校验 + `ak_` API Key（SHA-256 摘要）双分支鉴权，BCrypt 兼容 Node 哈希 | 第 5 条 |
 | `platform-config` | Agent / Prompt / Guardrail 配置中心，配置域白名单 | 第 5 条 |
 | `platform-audit` | 审计日志落库与查询 | 第 5 条 |
-| `platform-task` | Redis 幂等 token（替代进程内 Map）、令牌桶限流、RabbitMQ 异步审计消费者（手动 ACK + 幂等 + DLQ） | 第 5 条 |
-| `platform-gateway` | 启动入口、健康检查、**Flyway V1 迁移**（users/api_keys/agent_configs/audit_logs/review_queue/idempotency 六表 InnoDB） | 第 4、5 条 |
+| `platform-task` | Redis 幂等 token（替代进程内 Map）、令牌桶限流、**Redisson 分布式锁**（`task.lock=redisson` 开启，默认内存降级）、RabbitMQ 异步审计消费者（手动 ACK + 幂等 + DLQ） | 第 5 条 |
+| `platform-gateway` | 启动入口、健康检查、**Flyway V1 + V2 迁移**（V1 六表 + V2 自动生成 20 表，合计覆盖 Node 24 表业务模型） | 第 4、5 条 |
 
-**真实验证**：7 个 Maven 模块 `mvn test` 全绿（21 个用例：责任链 / traceparent / JWT / RRF / 幂等 / MockMvc 健康检查）；`mvn package` 产出 46MB fat jar；实际启动 jar 后 `curl /health` 返回 `engine: node`，并验证 `#traceparent` 透传、无 token → 401。
+**真实验证**：7 个 Maven 模块 `mvn test` 全绿（27 个用例：责任链 / traceparent / JWT / RRF / 幂等 / 分布式锁 / MockMvc 健康检查 / schema 一致性）；`mvn package` 产出 59MB fat jar；实际启动 jar 后 `curl /health` 返回 `engine: node`，并验证 `#traceparent` 透传、无 token → 401。
+
+**阶段 C 补齐项（2026-12-08 实测）**：
+- **24 表迁移**：`V2__node_tables.sql` 由 `observability/scripts/gen_schema_v2.py` 从 Node DDL 自动生成，列级对齐；真实 MySQL 8 上执行 V1+V2 建成 **26 表**（Node 24 + Java 特有 2），`SchemaConsistencyTest` 3 用例断言表/列覆盖，映射细节见 `platform-service/docs/schema-mapping.md`（4 张同名表的语义分歧诚实标注，不强行统一）。
+- **Redisson 锁**：`DistributedLockService` + 内存降级，真实 Redis 上 `RedissonLockIT` 2 用例验证跨线程互斥；刻意不用 starter 以保证零 Redis 时仍可启动。
+- **基础设施**：Redis 幂等 / RabbitMQ 队列拓扑 / MySQL 迁移 / Redisson 锁由 `bash observability/scripts/verify-infra.sh` 一键验证（需 `docker compose --profile infra up -d`）。
+- **Jenkins**：`Jenkinsfile` 每个 stage 的命令均真跑验证（`mvn test`/`package`/`docker build`），修复了 Docker build 缺 `-f` 与 javaagent 下载源；Jenkins 本体无环境未跑完整流水线。
 
 ```bash
 # 需要 JDK 17 + Maven 3.9；本地无 MySQL 时用 H2 内存库启动
@@ -131,7 +137,7 @@ java -jar platform-gateway/target/platform-gateway-0.1.0-SNAPSHOT.jar \
 # → curl http://localhost:8081/health
 ```
 
-> 边界说明：Redis / RabbitMQ 消费者用 `task.mq.enabled` / `task.idempotency` 开关控制，**默认关闭**（无需外部中间件即可跑测试）；`docs/jvm-tuning.md` 记录了线程池参数与 GC 参数，**压测前后数字标注为「待测」，未编造**。
+> 边界说明：Redis / RabbitMQ 消费者用 `task.mq.enabled` / `task.idempotency` 开关控制，**默认关闭**（无需外部中间件即可跑测试）。阶段 C 补齐项已用真实容器验证：Redis 幂等、RabbitMQ 队列拓扑、MySQL 8 上 26 表迁移、Redisson 分布式锁互斥，见 `observability/scripts/verify-infra.sh`。`docs/jvm-tuning.md` 已回填**真实压测数据**（40 并发 P95 17.51ms、0 Full GC），未测的混合检索/SSE 长连接场景仍诚实标注未测。
 
 ### 阶段 D：跨语言统一可观测（OTel + Jaeger + Grafana）
 
@@ -153,7 +159,11 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317 docker compose --profile 
 # 2) 验证 traceparent 三端解析一致（无需 Docker）
 bash observability/scripts/verify-trace-propagation.sh
 
-# 3) 访问看板
+# 3) 端到端验收：Jaeger 中同一 traceId 含 Java/Python/Node 三段 Span（需 Docker + jar）
+bash observability/scripts/verify-jaeger-e2e.sh
+# 证据：observability/evidence/jaeger-three-lang-summary.json（实测三服务 span 汇聚）
+
+# 4) 访问看板
 # Jaeger http://localhost:16686 · Prometheus http://localhost:9090 · Grafana http://localhost:3001 (admin/admin)
 ```
 
@@ -161,7 +171,7 @@ bash observability/scripts/verify-trace-propagation.sh
 - **指标口径**：RED（延迟/错误率/调用数）由 Collector `spanmetrics` connector 从所有语言的 Span 统一生成；Token 成本/护栏拦截/工具成功率由 Node `/metrics`（`renderMetrics`，读 SQLite 真实数据）与 Python OTLP 业务指标暴露；
 - **降级路径**：未配 `OTEL_EXPORTER_OTLP_ENDPOINT` 时，Node SDK 不启动、Python 仅透传、Java `TraceIdInterceptor` 独立工作，CI/离线演示零外部依赖。
 
-> **诚实边界**：三端解析一致性与 OTel span 父子继承已由自动化测试验证（Node vitest / Python pytest 内存 exporter / Java TraceContextTest）；**完整 Jaeger 瀑布图需 Docker 守护进程 + 三服务同时运行**才能截图，仓库提供了一键启动命令与验证脚本，未在 CI 中做容器级断言。
+> **验证状态**：三端解析一致性与 OTel span 父子继承由自动化测试验证（Node vitest / Python pytest 内存 exporter / Java TraceContextTest）；**Jaeger 三语言瀑布图已用真实容器栈端到端验证**——`verify-jaeger-e2e.sh` 实测同一 traceId（`4bf92f3577b34da6a3ce929d0e0e4736`）下含 `platform-gateway` / `agentops-node` / `agentops-python` 三段 Span，证据见 `observability/evidence/`。CI 仍只做解析层断言，容器级验证为本地脚本（需 Docker daemon）。
 
 ## 界面预览
 

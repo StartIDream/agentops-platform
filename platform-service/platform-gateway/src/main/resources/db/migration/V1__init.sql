@@ -6,9 +6,12 @@ CREATE TABLE users (
   id            VARCHAR(64) PRIMARY KEY,
   tenant_id     VARCHAR(64) NOT NULL DEFAULT 'default',
   username      VARCHAR(64) NOT NULL,
+  display_name  VARCHAR(128),
+  email         VARCHAR(128),
   password_hash VARCHAR(128) NOT NULL,
   role          VARCHAR(32) NOT NULL DEFAULT 'agent',
   status        TINYINT NOT NULL DEFAULT 1,
+  last_login_at DATETIME(3),
   created_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   UNIQUE KEY uk_tenant_user (tenant_id, username)

@@ -34,7 +34,8 @@ Thumbs.db
 target/
 *.class
 *.jar
-platform-service/scripts/.agent/   # 阶段 D：自动下载的 javaagent jar
+platform-service/.agent/           # 阶段 D：自动下载的 OTel javaagent jar
+platform-service/scripts/.agent/   # 兼容旧路径
 
 # IDE
 .vscode/

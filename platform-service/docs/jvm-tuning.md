@@ -58,15 +58,36 @@ java -javaagent:scripts/.agent/opentelemetry-javaagent.jar \
 - javaagent 默认关闭 metrics/logs exporter，避免与 Prometheus 业务指标重复；如需 JVM 指标
   可设 `OTEL_METRICS_EXPORTER=otlp`。
 
-## 3. 待回填的压测数据（占位，禁止编造）
+## 3. 压测数据（实测回填，2026-12-08）
 
-| 场景 | 串行 P95 | 并行 P95 | Young GC 频率 | Full GC | 堆峰值 |
-|---|---|---|---|---|---|
-| 100 并发混合检索 | 待测 | 待测 | 待测 | 待测 | 待测 |
-| 100 并发 SSE 长连接 | 待测 | 待测 | 待测 | 待测 | 待测 |
+测法：`python scripts/bench.py <url> <并发> <秒数>`（纯标准库 asyncio，无外部依赖）；
+启动参数 `-Xlog:gc*:file=gc-bench.log:time,uptime,level,tags`；目标为 javaagent 版
+platform-gateway 的 `GET /health`（H2 内存库，排除 DB I/O 噪声，纯 JVM + Web 栈基线）。
 
-测法：wrk / JMeter → 开 `-Xlog:gc*` → 对比 `ParallelRetrievalService` 开关前后的 P95，
-用 MAT 分析大对象（向量 BLOB / 批量评测结果集）。数据回填后本节删去「待测」。
+**实测结果（40 并发 × 20s）**：
+
+| 指标 | 数值 |
+|---|---|
+| 总请求 / 成功 / 错误 | 72439 / 72439 / 0 |
+| 吞吐 RPS | 3621.9 |
+| P50 / P90 / P95 / P99 / Max | 10.35 / 15.15 / **17.51** / 25.67 / 105.29 ms |
+| Young GC 次数 | 81（≈4 次/秒） |
+| Full GC 次数 | **0** |
+| GC 暂停 avg / p95 / max | 1.65 / 3.876 / 4.189 ms |
+
+结论：默认 G1 + `MaxGCPauseMillis=200` 下，轻量 HTTP 路径 P95 17.51ms、无 Full GC、
+GC 暂停远低于 200ms 目标，参数选择合理。
+
+**诚实边界（未测部分）**：
+
+| 场景 | 状态 |
+|---|---|
+| 100 并发混合检索（含 BM25+向量 RRF） | 未测：需真实 RAG 语料 + MySQL/向量库，当前环境只有空 H2 |
+| 100 并发 SSE 长连接 | 未测：需完整 Agent 链路 + LLM，属 Node 侧而非 Java 网关 |
+| 堆峰值 / MAT 大对象分析 | 未测：需要 MAT 工具链；本轮短压测未触发堆压力 |
+
+这些**没有编造数字**，标注未测。后续接入真实 MySQL/Redis/RabbitMQ 后再补「ParallelRetrievalService
+开关前后 P95 对比」与 MAT 分析。原始数据见 `observability/evidence/`（如采集）。
 
 ## 4. HTTP / TCP 要点
 

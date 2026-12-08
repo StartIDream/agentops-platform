@@ -3,9 +3,12 @@ CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(64) PRIMARY KEY,
   tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
   username VARCHAR(64) NOT NULL,
+  display_name VARCHAR(128),
+  email VARCHAR(128),
   password_hash VARCHAR(128) NOT NULL,
   role VARCHAR(32) NOT NULL DEFAULT 'agent',
   status INT NOT NULL DEFAULT 1,
+  last_login_at TIMESTAMP,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

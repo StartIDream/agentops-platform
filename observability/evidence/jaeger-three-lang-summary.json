@@ -1,0 +1,39 @@
+{
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "traceCount": 1,
+  "services": [
+    "agentops-node",
+    "agentops-python",
+    "platform-gateway"
+  ],
+  "spans": [
+    {
+      "service": "agentops-node",
+      "operation": "GET"
+    },
+    {
+      "service": "agentops-node",
+      "operation": "GET"
+    },
+    {
+      "service": "agentops-node",
+      "operation": "GET"
+    },
+    {
+      "service": "agentops-node",
+      "operation": "GET"
+    },
+    {
+      "service": "agentops-python",
+      "operation": "langgraph.agent.plan"
+    },
+    {
+      "service": "agentops-python",
+      "operation": "langgraph.guardrail.input"
+    },
+    {
+      "service": "platform-gateway",
+      "operation": "GET /health"
+    }
+  ]
+}

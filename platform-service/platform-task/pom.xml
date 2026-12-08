@@ -32,6 +32,14 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-redis</artifactId>
     </dependency>
+    <!-- 阶段 C：Redisson 分布式锁（原生依赖，非 starter）。
+         刻意不用 redisson-spring-boot-starter：starter 会在无 Redis 时自动建 RedissonClient 并启动失败，
+         破坏项目「零外部依赖即可启动」承诺。这里仅 task.lock=redisson 时手动创建客户端。 -->
+    <dependency>
+      <groupId>org.redisson</groupId>
+      <artifactId>redisson</artifactId>
+      <version>${redisson.version}</version>
+    </dependency>
     <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>

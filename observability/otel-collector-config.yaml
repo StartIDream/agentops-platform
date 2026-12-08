@@ -23,8 +23,8 @@ connectors:
     # RED 指标：由所有语言的 span 统一生成，口径一致（调用数/错误数/延迟分布）
     metrics_flush_interval: 5s
     dimensions:
+      # 自研 span 类型（agent/llm/tool/guardrail/retrieval）作为指标维度
       - name: agentops.kind
-        description: 自研 span 类型（agent/llm/tool/guardrail/retrieval）作为指标维度
     histogram:
       explicit:
         buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s]

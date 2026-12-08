@@ -16,9 +16,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 AGENT_DIR="$HERE/.agent"
 AGENT_JAR="$AGENT_DIR/opentelemetry-javaagent.jar"
-AGENT_VERSION="${OTEL_JAVAAGENT_VERSION:-v2.7.0}"
+AGENT_VERSION="${OTEL_JAVAAGENT_VERSION:-2.7.0}"
 JAR="$ROOT/platform-gateway/target/platform-gateway-0.1.0-SNAPSHOT.jar"
-AGENT_URL="https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/${AGENT_VERSION}/opentelemetry-javaagent.jar"
+# Maven Central 镜像（比 GitHub Releases 在国内更稳定；版本号不带 v 前缀）
+AGENT_URL="https://maven.aliyun.com/repository/central/io/opentelemetry/javaagent/opentelemetry-javaagent/${AGENT_VERSION}/opentelemetry-javaagent-${AGENT_VERSION}.jar"
 
 if [ ! -f "$AGENT_JAR" ]; then
   echo "[otel-java] 下载 javaagent ${AGENT_VERSION} ..."

@@ -27,6 +27,7 @@
     <spring-boot.version>3.3.5</spring-boot.version>
     <mybatis-plus.version>3.5.7</mybatis-plus.version>
     <jjwt.version>0.12.6</jjwt.version>
+    <redisson.version>3.37.0</redisson.version>
   </properties>
 
   <dependencyManagement>

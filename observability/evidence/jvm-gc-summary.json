@@ -1,0 +1,10 @@
+{
+  "source": "java -Xlog:gc* during bench.py 40conc x20s",
+  "young_gc": 81,
+  "full_gc": 0,
+  "avg_pause_ms": 1.65,
+  "p95_pause_ms": 3.876,
+  "max_pause_ms": 4.189,
+  "raw_log_lines": 1303,
+  "note": "raw log kept locally (gitignored *.log); summary committed"
+}
