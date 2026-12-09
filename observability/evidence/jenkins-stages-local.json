@@ -1,13 +1,13 @@
 {
-  "generated_at": "2026-12-09T15:16:20Z",
+  "generated_at": "2026-12-09T15:32:19Z",
   "note": "Jenkinsfile stage 命令的本机等价执行；非完整 Jenkins job（无 controller/Sonar/Registry）",
-  "commit": "d6f5b0510bef99c91aee0f516d9b342dbedd3dbd",
+  "commit": "c6cd82c687e4d8956ec6d42005b34e8d0ae12260",
   "stages": {
-    "checkout": { "status": "ok (local worktree)", "commit": "d6f5b0510bef99c91aee0f516d9b342dbedd3dbd" },
+    "checkout": { "status": "ok (local worktree)", "commit": "c6cd82c687e4d8956ec6d42005b34e8d0ae12260" },
     "mvn_test": { "rc": 0, "summary": "[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0" },
     "mvn_package": { "rc": 0, "jar": "platform-gateway/target/platform-gateway-0.1.0-SNAPSHOT.jar", "size": "57M" },
     "sonar": { "status": "skipped (SONAR_HOST_URL 未配置，Jenkinsfile when 条件同样跳过)" },
-    "docker_build": { "rc": 0, "image_id": "ca5d3ea6a31a", "push": "skipped (DOCKER_REGISTRY 未配置，Jenkinsfile when 条件同样跳过；build 已验证)" }
+    "docker_build": { "rc": 0, "image_id": "a15fdd72d0da", "push": "skipped (DOCKER_REGISTRY 未配置，Jenkinsfile when 条件同样跳过；build 已验证)" }
   },
   "conclusion": "all local stage commands passed"
 }
