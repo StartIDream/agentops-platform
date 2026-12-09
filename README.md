@@ -284,8 +284,10 @@ docker compose ps                # server 显示 healthy、web 显示 Up 即成�
 ```
 
 - 前端：http://localhost:8080
-- 后端：http://localhost:3000
-- Python AI 服务：http://localhost:8000（`/v1/health`，阶段 B 起随编排默认启动）
+- 后端：http://localhost:3000（`/health`）
+- Python AI 服务：默认**不映射宿主机端口**，只在容器网络内供 server 使用（server 内 `http://ai-service:8000/v1/health`）；需从宿主机直连时执行 `docker compose exec ai-service python -c "import urllib.request;print(urllib.request.urlopen('http://localhost:8000/v1/health').read().decode())"`
+- 可观测栈（`docker compose --profile observability up -d`）：Jaeger http://localhost:16686 · Prometheus http://localhost:9090 · Grafana http://localhost:3001
+- 基础设施（`docker compose --profile infra up -d`）：MySQL 3306 · Redis 6379 · RabbitMQ 5672/15672
 - SQLite 数据库文件：`./data/agent.db`；Prompt 实验室数据：`./data/ai-service/ai-service.db`（均挂载卷，容器重建不丢数据）
 
 > **双引擎容器化**：`ai-service` 已纳入编排，`server` 在容器内自动用 `http://ai-service:8000` 访问它。默认 `AGENT_ENGINE=node`（Node 自研引擎）；在 `.env` 改为 `langgraph` 后 `docker compose up -d --force-recreate server`，前端零改动即可切到 LangGraph 引擎。Prompt 实验室页（侧边栏入口）依赖该服务，未启动时页面会提示而非白屏。
@@ -295,12 +297,30 @@ docker compose ps                # server 显示 healthy、web 显示 Up 即成�
 ```bash
 docker pull docker.m.daocloud.io/library/node:20-alpine
 docker pull docker.m.daocloud.io/library/nginx:alpine
+docker pull docker.m.daocloud.io/library/python:3.11-slim
+# 可选栈
+docker pull docker.m.daocloud.io/jaegertracing/all-in-one:1.57
+docker pull docker.m.daocloud.io/prom/prometheus:v2.53.0
+docker pull docker.m.daocloud.io/grafana/grafana:11.1.0
+docker pull docker.m.daocloud.io/otel/opentelemetry-collector-contrib:0.111.0
+docker pull docker.m.daocloud.io/rabbitmq:3.13-management-alpine
+docker pull docker.m.daocloud.io/mysql:8.0
 ```
 
 ```dotenv
 NODE_IMAGE=docker.m.daocloud.io/library/node:20-alpine
 NGINX_IMAGE=docker.m.daocloud.io/library/nginx:alpine
+PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.11-slim
+PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+JAEGER_IMAGE=docker.m.daocloud.io/jaegertracing/all-in-one:1.57
+PROMETHEUS_IMAGE=docker.m.daocloud.io/prom/prometheus:v2.53.0
+GRAFANA_IMAGE=docker.m.daocloud.io/grafana/grafana:11.1.0
+OTEL_COLLECTOR_IMAGE=docker.m.daocloud.io/otel/opentelemetry-collector-contrib:0.111.0
+RABBITMQ_IMAGE=docker.m.daocloud.io/rabbitmq:3.13-management-alpine
+MYSQL_IMAGE=docker.m.daocloud.io/mysql:8.0
 ```
+
+> **踩坑记录**：① ai-service 的 pip 依赖里原有 `opentelemetry-instrumentation-fastapi>=0.46`，但该包全部版本均为 beta（`0.xxbN`），pip 默认跳过预发布版本导致 `no matching distribution`，镜像构建永久失败；代码实际为手动埋点未用它，已移除。② Python 镜像必须从 daocloud 拉取并通过 `PYTHON_IMAGE` 指定，否则 compose 默认走 Docker Hub 会超时；pip 用清华源可从 3.5 分钟降到 40 秒。
 
 > `better-sqlite3` 是原生模块，server 镜像的构建阶段会自动安装 `python3 / make / g++` 完成编译，运行阶段直接复用编译好的 `node_modules`。后端容器启动时自动执行 `schema.sql`（`CREATE TABLE IF NOT EXISTS`，幂等）并写入种子账号。如需重置数据，先 `docker compose down`，删除 `data/agent.db*` 后重启。
 
