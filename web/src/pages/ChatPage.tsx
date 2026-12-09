@@ -80,6 +80,7 @@ export default function ChatPage() {
           <button className="nav-item" onClick={() => navigate('/knowledge')}>RAG 知识库</button>
           <button className="nav-item" onClick={() => navigate('/traces')}>链路追踪</button>
           <button className="nav-item" onClick={() => navigate('/eval')}>自动评测</button>
+          <button className="nav-item" onClick={() => navigate('/prompt-lab')}>Prompt 实验室</button>
           <button className="nav-item" onClick={() => navigate('/dashboard')}>数据看板</button>
         </nav>
         <div className="sidebar-section">

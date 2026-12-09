@@ -13,8 +13,8 @@ import {
   agent, agents, buildReplaySteps, buildRetrieveResult, buildTraceDetail, buildTraceMetrics, chunks, conversations,
   demoGuardrailCheck, documents, evalCases, evalCompare, evalDatasets, evalResults, evalRuns,
   guardrailConfig, guardrailEvents, guardrailStats, knowledgeBases, mcpServers,
-  messagesByConversation, ragConfig, reviews, toolExecutions, tools,
-  traces, type MessageRowLike,
+  messagesByConversation, promptExperiments, promptTemplates, promptVersions, ragConfig, reviews,
+  toolExecutions, tools, traces, type MessageRowLike,
 } from './dataset';
 
 const LATENCY = Number(import.meta.env.VITE_DEMO_SPEED ?? 1);
@@ -35,6 +35,9 @@ const store = {
   // 直接返回 dataset 常量会导致 PATCH 后再次 GET 仍是旧值（开关回弹）。
   tools: tools.map((t) => ({ ...t })),
   toolExecutions: toolExecutions.map((e) => ({ ...e })),
+  promptTemplates: promptTemplates.map((t) => ({ ...t })),
+  promptVersions: promptVersions.map((v) => ({ ...v })),
+  promptExperiments: promptExperiments.map((e) => ({ ...e })),
 };
 
 const seq = (() => {
@@ -618,6 +621,98 @@ function handle(pathname: string, method: string, body: unknown, url: URL, signa
     const row = store.reviews.find((r) => r.id === reviewAct[1]);
     if (row) row.status = reviewAct[2] === 'approve' ? 'approved' : 'rejected';
     return ok({ ok: true });
+  }
+
+  /* Prompt 实验室（演示数据，行为对齐 ai-service 的 /v1/prompts 与 /v1/experiments） */
+  if (p === '/prompts/templates' && m === 'GET') return ok(store.promptTemplates);
+  if (p === '/prompts/templates' && m === 'POST') {
+    const b = body as { name?: string; scene?: string; description?: string };
+    const row = {
+      id: seq(), name: b?.name || 'new-template', scene: b?.scene || 'custom',
+      description: b?.description || '', owner: 'demo', tags: [],
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    store.promptTemplates.push(row);
+    return ok({ id: row.id, name: row.name });
+  }
+  const pvVer = p.match(/^\/prompts\/([^/]+)\/versions$/);
+  if (pvVer) {
+    const tpl = store.promptTemplates.find((t) => t.name === decodeURIComponent(pvVer[1]));
+    if (m === 'GET') return ok(store.promptVersions.filter((v) => v.template_id === tpl?.id));
+    if (m === 'POST' && tpl) {
+      const b = body as { content?: string; changeNote?: string; variables?: string[]; parentId?: number };
+      const histories = store.promptVersions.filter((v) => v.template_id === tpl.id);
+      const row = {
+        id: seq(), template_id: tpl.id, version_no: Math.max(0, ...histories.map((v) => v.version_no)) + 1,
+        content: b?.content || '', content_hash: Math.random().toString(16).slice(2, 14),
+        variables: b?.variables || [], parent_id: b?.parentId ?? histories[0]?.id ?? null,
+        change_note: b?.changeNote || '', author: 'demo', status: 'draft', created_at: new Date().toISOString(),
+      };
+      store.promptVersions.push(row);
+      return ok(row);
+    }
+  }
+  const pvPub = p.match(/^\/prompts\/([^/]+)\/published$/);
+  if (pvPub && m === 'GET') {
+    const tpl = store.promptTemplates.find((t) => t.name === decodeURIComponent(pvPub[1]));
+    return ok(store.promptVersions.find((v) => v.template_id === tpl?.id && v.status === 'prod') || {});
+  }
+  const pvAct = p.match(/^\/prompts\/([^/]+)\/(versions\/(\d+)\/publish|rollback|diff|render)$/);
+  if (pvAct) {
+    const tpl = store.promptTemplates.find((t) => t.name === decodeURIComponent(pvAct[1]));
+    const action = pvAct[2];
+    if (action.startsWith('versions/') && m === 'POST') {
+      const vid = Number(pvAct[3]);
+      const status = (body as { status?: string })?.status || 'prod';
+      const v = store.promptVersions.find((x) => x.id === vid);
+      if (v) v.status = status;
+      return ok({ ok: true, versionId: vid, status });
+    }
+    if (action === 'rollback' && m === 'POST') {
+      const vid = Number((body as { versionId?: number })?.versionId || 0);
+      const v = store.promptVersions.find((x) => x.id === vid);
+      if (v) v.status = 'prod';
+      return ok({ ok: true, rolledBackTo: v });
+    }
+    if (action === 'diff' && m === 'GET') {
+      const from = store.promptVersions.find((x) => x.id === Number(url.searchParams.get('from_id')));
+      const to = store.promptVersions.find((x) => x.id === Number(url.searchParams.get('to_id')));
+      const lines = [
+        `--- v${from?.version_no ?? '?'}`, `+++ v${to?.version_no ?? '?'}`,
+        ...(from?.content || '').split('\n').map((l) => `-${l}`),
+        ...(to?.content || '').split('\n').map((l) => `+${l}`),
+      ];
+      return ok({ diff: lines.join('\n') });
+    }
+    if (action === 'render' && m === 'POST' && tpl) {
+      const v = store.promptVersions.find((x) => x.id === (body as { versionId?: number })?.versionId)
+        || store.promptVersions.find((x) => x.template_id === tpl.id && x.status === 'prod');
+      return ok({ rendered: v?.content || '（无可用版本）' });
+    }
+  }
+
+  if (p === '/experiments' && m === 'GET') return ok(store.promptExperiments);
+  if (p === '/experiments' && m === 'POST') {
+    const b = body as { templateId?: number; variantA?: number; variantB?: number; name?: string; trafficSplit?: number; sampleMin?: number };
+    const row = {
+      id: seq(), template_id: b?.templateId || 0, name: b?.name || '',
+      variant_a: b?.variantA || 0, variant_b: b?.variantB || 0,
+      traffic_split: b?.trafficSplit ?? 0.5, metric: 'judge_score', sample_min: b?.sampleMin ?? 30,
+      start_at: new Date().toISOString(), end_at: null, result: null, winner: null, status: 'running',
+    };
+    store.promptExperiments.push(row);
+    return ok(row);
+  }
+  const expEval = p.match(/^\/experiments\/(\d+)\/evaluate$/);
+  if (expEval && m === 'POST') {
+    const exp = store.promptExperiments.find((e) => e.id === Number(expEval[1]));
+    const result = {
+      n_a: 30, n_b: 30, mean_a: 0.78, mean_b: 0.84, lift: 0.0769, t_stat: 2.1,
+      p_value: 0.038, significant: true, ci95: [0.005, 0.149] as [number, number], winner: exp?.variant_b ?? 0,
+      auto_promoted: Boolean((body as { autoPromote?: boolean })?.autoPromote),
+    };
+    if (exp) { exp.result = result; exp.winner = result.winner; exp.status = result.auto_promoted ? 'promoted' : 'running'; }
+    return ok(result);
   }
 
   return null;

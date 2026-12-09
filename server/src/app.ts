@@ -11,6 +11,7 @@ import { reviewRouter } from './routes/review.js';
 import { ragRouter } from './routes/rag.js';
 import { evalRouter } from './routes/eval.js';
 import { guardrailRouter } from './routes/guardrail.js';
+import { promptProxyRouter } from './routes/promptProxy.js';
 import { ApiError } from './types/index.js';
 import { fail, ok } from './utils/response.js';
 import { config } from './config/index.js';
@@ -51,6 +52,8 @@ export function createApp() {
   app.use('/api/v1/rag', ragRouter);
   app.use('/api/v1/eval', evalRouter);
   app.use('/api/v1/guardrail', guardrailRouter);
+  // 阶段 B 补齐：Prompt 实验室 / A-B 实验代理到 Python ai-service
+  app.use('/api/v1', promptProxyRouter);
 
   app.use((_req, res) => fail(res, 40002, 404, '接口不存在'));
 

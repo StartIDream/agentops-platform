@@ -28,17 +28,20 @@ echo "  队列数=$QUEUES（预期 3：audit/eval/dlq）"
 [ "$QUEUES" -ge 3 ] || { echo "FAIL RabbitMQ 队列数"; exit 1; }
 echo "  OK  队列拓扑存在"
 
-echo "=== [3/4] MySQL Flyway 24 表迁移 ==="
-# 用 mysql 客户端执行 V1+V2（Flyway 的占位/校验由 Java 侧负责，这里验证 DDL 可执行且表数=24+2）
+echo "=== [3/4] MySQL Flyway 迁移（V1+V2+V3）==="
+# 用 mysql 客户端执行 V1+V2+V3（Flyway 的占位/校验由 Java 侧负责，这里验证 DDL 可执行且表数=24+2+4）
 # 先清空重建，保证每次验证都是干净迁移（不吞错误）
 docker compose --profile infra exec -T mysql mysql -uroot -p${MYSQL_ROOT_PASSWORD:-agentops_root} \
   -e "DROP DATABASE IF EXISTS agentops; CREATE DATABASE agentops; GRANT ALL ON agentops.* TO 'agentops'@'%';" 2>/dev/null
-docker compose --profile infra exec -T mysql mysql -uagentops -pagentops_pwd agentops < platform-service/platform-gateway/src/main/resources/db/migration/V1__init.sql 2>/dev/null
-docker compose --profile infra exec -T mysql mysql -uagentops -pagentops_pwd agentops < platform-service/platform-gateway/src/main/resources/db/migration/V2__node_tables.sql 2>/dev/null
+for f in V1__init.sql V2__node_tables.sql V3__prompt_experiments.sql; do
+  docker compose --profile infra exec -T mysql mysql -uagentops -pagentops_pwd agentops < "platform-service/platform-gateway/src/main/resources/db/migration/$f" 2>/dev/null \
+    || { echo "FAIL: 迁移 $f 执行失败"; exit 1; }
+done
 TABLES=$(docker compose --profile infra exec -T mysql mysql -uagentops -pagentops_pwd -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='agentops'" 2>/dev/null | tr -d '\r')
-echo "  MySQL 表数=$TABLES（预期 26：Node 24 + Java 特有 2）"
-[ "$TABLES" -ge 24 ] || { echo "FAIL 表数不足"; exit 1; }
-echo "  OK  24 表迁移在真实 MySQL 8 上可执行"
+echo "  MySQL 表数=$TABLES（预期 30：Node 24 + Java 特有 2 + Prompt 4）"
+[ "$TABLES" -eq 30 ] || { echo "FAIL 表数不符，实际=$TABLES"; exit 1; }
+PROMPT_TABLES=$(docker compose --profile infra exec -T mysql mysql -uagentops -pagentops_pwd -N -e "SELECT GROUP_CONCAT(table_name ORDER BY table_name) FROM information_schema.tables WHERE table_schema='agentops' AND table_name LIKE 'prompt\_%'" 2>/dev/null | tr -d '\r')
+echo "  OK  30 表迁移在真实 MySQL 8 上可执行；Prompt 表=$PROMPT_TABLES"
 
 echo "=== [4/4] Redisson 锁（真实 Redis）==="
 cd platform-service

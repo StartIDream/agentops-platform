@@ -102,6 +102,7 @@ flowchart LR
 ```
 
 - **双引擎对比报告**：[`server/reports/engine-comparison.md`](./server/reports/engine-comparison.md)（100 条黄金集真实数字）
+- **Prompt 实验室前端**：侧边栏「Prompt 实验室」页（`web/src/pages/PromptLabPage.tsx`），经 Node 代理调用 Python `/v1/prompts` 与 `/v1/experiments`，提供模板/版本列表、双栏 diff、一键发布与回滚、A/B 实验指标卡与显著性检验。默认 Docker 编排已包含 `ai-service`，无需单独启动即可使用。演示站（GitHub Pages）在 `VITE_DEMO_MODE=1` 下用内置数据渲染同一页面。
 - Python 服务详见 [`ai-service/README.md`](./ai-service/README.md)
 
 ### 阶段 C：Java 业务底座
@@ -117,7 +118,7 @@ flowchart LR
 | `platform-task` | Redis 幂等 token（替代进程内 Map）、令牌桶限流、**Redisson 分布式锁**（`task.lock=redisson` 开启，默认内存降级）、RabbitMQ 异步审计消费者（手动 ACK + 幂等 + DLQ） | 第 5 条 |
 | `platform-gateway` | 启动入口、健康检查、**Flyway V1 + V2 迁移**（V1 六表 + V2 自动生成 20 表，合计覆盖 Node 24 表业务模型） | 第 4、5 条 |
 
-**真实验证**：7 个 Maven 模块 `mvn test` 全绿（27 个用例：责任链 / traceparent / JWT / RRF / 幂等 / 分布式锁 / MockMvc 健康检查 / schema 一致性）；`mvn package` 产出 59MB fat jar；实际启动 jar 后 `curl /health` 返回 `engine: node`，并验证 `#traceparent` 透传、无 token → 401。
+**真实验证**：7 个 Maven 模块 `mvn test` 全绿（31 个用例：责任链 / traceparent / JWT / RRF / 幂等 / 分布式锁 / MockMvc 健康检查 / schema 一致性含 Prompt 四表 / 并行召回微基准）；`mvn package` 产出 57MB fat jar；实际启动 jar 后 `curl /health` 返回 `engine: node`，并验证 `traceparent` 透传、无 token → 401。Jenkinsfile 各 stage 命令的本机等价执行证据见 `observability/evidence/jenkins-stages-local.json`（`bash observability/scripts/verify-jenkins-stages.sh` 可复跑）。
 
 **阶段 C 补齐项（2026-12-08 实测）**：
 - **24 表迁移**：`V2__node_tables.sql` 由 `observability/scripts/gen_schema_v2.py` 从 Node DDL 自动生成，列级对齐；真实 MySQL 8 上执行 V1+V2 建成 **26 表**（Node 24 + Java 特有 2），`SchemaConsistencyTest` 3 用例断言表/列覆盖，映射细节见 `platform-service/docs/schema-mapping.md`（4 张同名表的语义分歧诚实标注，不强行统一）。
@@ -284,7 +285,10 @@ docker compose ps                # server 显示 healthy、web 显示 Up 即成�
 
 - 前端：http://localhost:8080
 - 后端：http://localhost:3000
-- SQLite 数据库文件：`./data/agent.db`（挂载卷，容器重建不丢数据）
+- Python AI 服务：http://localhost:8000（`/v1/health`，阶段 B 起随编排默认启动）
+- SQLite 数据库文件：`./data/agent.db`；Prompt 实验室数据：`./data/ai-service/ai-service.db`（均挂载卷，容器重建不丢数据）
+
+> **双引擎容器化**：`ai-service` 已纳入编排，`server` 在容器内自动用 `http://ai-service:8000` 访问它。默认 `AGENT_ENGINE=node`（Node 自研引擎）；在 `.env` 改为 `langgraph` 后 `docker compose up -d --force-recreate server`，前端零改动即可切到 LangGraph 引擎。Prompt 实验室页（侧边栏入口）依赖该服务，未启动时页面会提示而非白屏。
 
 **国内网络拉不到 Docker Hub 时**：在 `.env` 中指定镜像源并预先拉取（两个 Dockerfile 已参数化，不硬编码加速器地址）：
 
@@ -379,7 +383,7 @@ docker compose down              # 停止
 4. 「A/B 对比」选两次运行，看各指标差值与逐用例分数变化——这是 Prompt 迭代的回归依据。
 5. CI 门禁：`cd server && npm run eval -- --threshold 0.7`，通过退出码 0，未通过退出码 1，报告写入 `server/reports/eval-latest.md`。
 
-**实测量化结果**：黄金测试集 **100 条**，Node 引擎通过率 **86%**、平均分 **0.814**（详见 `server/reports/eval-latest.md`）；LangGraph 引擎通过率 **83%**、Judge 均分 **0.820**（详见 `server/reports/engine-comparison.md`）。评测确实能暴露真实质量问题，双引擎数字均为真实运行所得。Trace 侧实测平均延迟 3575ms、P95 10857ms（含人工确认等待）、估算成本 ¥0.0019/22 次请求。
+**实测量化结果（2026-12-09 重跑）**：黄金测试集 **100 条**，Node 引擎通过率 **100%**、平均分 **0.841**（详见 `server/reports/eval-latest.md`）；LangGraph 引擎通过率 **83%**、Judge 均分 **0.820**（详见 `server/reports/engine-comparison.md`）。两侧均在 Mock 降级模式运行，差异反映 Mock/启发式评分表现而非真实 LLM 能力差距。报告中的「引用覆盖率」两侧公式不同、不可直接比较（Node 侧黄金集未声明 `expected_citations`，分母为 0），已如实标注。Trace 侧实测平均延迟 3575ms、P95 10857ms（含人工确认等待）、估算成本 ¥0.0019/22 次请求。
 
 ###  安全护栏演示路径
 
@@ -415,7 +419,7 @@ cd server
 npm run build          # TypeScript 编译
 npm run lint           # ESLint（零 error）
 npm run format:check   # Prettier 格式校验
-npm run test:coverage  # Vitest 单测 + 集成测试（49 用例，覆盖率 >= 60%）
+npm run test:coverage  # Vitest 单测 + 集成测试（59 用例，覆盖率 >= 60%）
 npm run eval -- --threshold 0.7  # 100 条黄金集评测门禁
 ```
 
@@ -427,12 +431,22 @@ npm run eval -- --threshold 0.7  # 100 条黄金集评测门禁
 - 首次启动评测时 `initDb()` 自动补齐 Demo 知识库种子（活跃版本 + 5 个 FAQ 分块），
   使 RAG 链路在真实后端即可验证，无需先在前端演示数据里查看。
 
+**测试口径（2026-12-09 本机实测，以最近一次全绿结果为准）**：
+
+| 语言 | 命令 | 用例数 | 备注 |
+|---|---|---|---|
+| Node | `npm run test:coverage` | 59（10 文件） | 覆盖率 76.61% ≥ 60% 门禁（含 Prompt 代理路由 5 用例） |
+| Python | `.venv/Scripts/python.exe -m pytest` | 27 | SSE 契约 / 护栏 / Prompt / A-B / RAG / OTel |
+| Java | `mvn test`（platform-service 7 模块） | 31（10 类） | 含 SchemaConsistencyTest 四表断言 + 并行召回微基准 |
+
+CI badge 以 GitHub Actions 最近一次 run 为准；上表是本地复跑数字。Jenkinsfile 各 stage 命令的本机等价执行证据见 `observability/evidence/jenkins-stages-local.json`（无 Jenkins controller，Sonar/push 按 when 条件跳过）。
+
 ### 阶段 B · Python AI 服务
 
 ```bash
 cd ai-service
 uv venv .venv --python 3.11 && uv pip install -r requirements.txt
-.venv/Scripts/python.exe -m pytest                    # 22 用例：SSE 契约/护栏/Prompt/A-B/RAG
+.venv/Scripts/python.exe -m pytest                    # 27 用例：SSE 契约/护栏/Prompt/A-B/RAG/OTel
 .venv/Scripts/python.exe scripts/compare_engines.py   # 100 条黄金集双引擎对比
 ```
 

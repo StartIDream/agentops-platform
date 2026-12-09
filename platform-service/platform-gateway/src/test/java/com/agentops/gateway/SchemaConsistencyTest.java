@@ -29,7 +29,7 @@ class SchemaConsistencyTest {
 
     // CREATE TABLE 块内的列定义行（忽略 CHECK / UNIQUE / FOREIGN KEY / PRIMARY KEY 表级约束）
     private static final Pattern COLUMN_LINE = Pattern.compile(
-            "^\\s*`?(\\w+)`?\\s+(?:TEXT|INTEGER|REAL|BLOB|NUMERIC|VARCHAR|CLOB|BIGINT|DOUBLE|TINYINT|DATETIME|TIMESTAMP|JSON)",
+            "^\\s*`?(\\w+)`?\\s+(?:TEXT|INTEGER|INT|REAL|BLOB|NUMERIC|VARCHAR|CLOB|BIGINT|DOUBLE|TINYINT|DATETIME|TIMESTAMP|JSON|DECIMAL|CHAR)",
             Pattern.CASE_INSENSITIVE);
 
     private static Path repoRoot() {
@@ -128,5 +128,55 @@ class SchemaConsistencyTest {
         String h2 = read(root.resolve(
                 "platform-service/platform-gateway/src/main/resources/db/h2-schema-v2.sql"));
         assertEquals(tableNames(mysql), tableNames(h2), "MySQL 与 H2 的表集合必须一致");
+    }
+
+    @Test
+    void promptTablesMatchPythonStoreAndH2() throws IOException {
+        Path root = repoRoot();
+        String pythonStore = read(root.resolve("ai-service/app/prompts/store.py"));
+        String v3 = read(root.resolve(
+                "platform-service/platform-gateway/src/main/resources/db/migration/V3__prompt_experiments.sql"));
+        String h2v3 = read(root.resolve(
+                "platform-service/platform-gateway/src/main/resources/db/h2-schema-v3.sql"));
+
+        // Python Prompt 中心声明的四张表必须全部出现在 Java MySQL V3 与 H2 V3 中
+        Set<String> expected = new LinkedHashSet<>();
+        for (String t : new String[]{"prompt_templates", "prompt_versions", "prompt_experiments", "prompt_scores"}) {
+            assertTrue(pythonStore.contains("CREATE TABLE IF NOT EXISTS " + t + " ("),
+                    "Python store.py 应声明 " + t);
+            expected.add(t);
+        }
+        assertEquals(expected, tableNames(v3), "V3 MySQL 迁移应恰好覆盖 Python Prompt 四表");
+        assertEquals(expected, tableNames(h2v3), "V3 H2 schema 应恰好覆盖 Python Prompt 四表");
+
+        // 关键列逐列核对（避免只建空壳表）
+        for (String table : expected) {
+            Set<String> pythonCols = promptColumnsOf(pythonStore, table);
+            Set<String> javaCols = columnsOf(v3, table);
+            pythonCols.stream()
+                    .filter(c -> !javaCols.contains(c))
+                    .forEach(c -> assertTrue(false, "V3 迁移表 " + table + " 缺失 Python 列: " + c));
+        }
+    }
+
+    // 解析 Python store.py 中 CREATE TABLE 块内的列名（SQLite 类型：INTEGER/TEXT/CHAR/REAL 等）
+    private static Set<String> promptColumnsOf(String ddl, String table) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "CREATE TABLE IF NOT EXISTS " + Pattern.quote(table)
+                        + "\\s*\\((.*?)\\);", Pattern.CASE_INSENSITIVE | Pattern.DOTALL)
+                .matcher(ddl);
+        if (!m.find()) {
+            return Set.of();
+        }
+        Set<String> cols = new LinkedHashSet<>();
+        for (String line : m.group(1).split("\\R")) {
+            java.util.regex.Matcher cm = java.util.regex.Pattern.compile(
+                    "^\\s*`?(\\w+)`?\\s+(?:INTEGER|INT|TEXT|CHAR|VARCHAR|BLOB|REAL|NUMERIC|DOUBLE)",
+                    Pattern.CASE_INSENSITIVE).matcher(line);
+            if (cm.find()) {
+                cols.add(cm.group(1).toLowerCase());
+            }
+        }
+        return cols;
     }
 }

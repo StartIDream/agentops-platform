@@ -12,6 +12,7 @@ import type {
   EvalDataset, EvalCase, EvalRun, EvalResult, EvalCompare,
   KnowledgeBase, KnowledgeDocument, ChunkRecord, RetrieveResult,
   ReplayStep, SpanNode, ToolExecRecord, ToolRecord, TraceDetail, TraceMetrics, TraceRecord,
+  PromptTemplate, PromptVersion, PromptExperiment,
 } from '../types';
 import {
   bulkChunks, bulkConversations, bulkDocuments, bulkEvalCases, bulkEvalResults,
@@ -1032,3 +1033,27 @@ export function demoGuardrailCheck(text: string, stage: 'input' | 'output') {
     stage,
   };
 }
+
+/* --------------------------------------------------------- Prompt 实验室（演示） */
+export const promptTemplates: PromptTemplate[] = [
+  { id: 1, name: 'rag_answer', scene: 'rag', description: 'RAG 回答生成，带引用约束', owner: 'demo', tags: ['prod'], created_at: T('09:00:00', 20), updated_at: T('10:00:00', 28) },
+  { id: 2, name: 'judge', scene: 'eval', description: 'LLM-as-Judge 四维评分', owner: 'demo', tags: ['prod'], created_at: T('09:00:00', 20), updated_at: T('10:00:00', 26) },
+];
+
+export const promptVersions: PromptVersion[] = [
+  { id: 3, template_id: 1, version_no: 3, content: '你是客服助手。请仅依据以下上下文回答，并给出引用：\n\n{{ context }}\n\n问题：{{ question }}', content_hash: 'a3f1c9d2e4b7', variables: ['context', 'question'], parent_id: 2, change_note: '加入引用约束', author: 'demo', status: 'prod', created_at: T('10:00:00', 28) },
+  { id: 2, template_id: 1, version_no: 2, content: '你是客服助手。请依据上下文回答：\n\n{{ context }}\n\n问题：{{ question }}', content_hash: 'b7e2d1c4a9f0', variables: ['context', 'question'], parent_id: 1, change_note: '补充上下文占位符', author: 'demo', status: 'archived', created_at: T('10:00:00', 24) },
+  { id: 1, template_id: 1, version_no: 1, content: '你是客服助手，请回答用户问题：{{ question }}', content_hash: 'c1d4e8f2b3a6', variables: ['question'], parent_id: null, change_note: '初版', author: 'demo', status: 'archived', created_at: T('10:00:00', 20) },
+  { id: 5, template_id: 2, version_no: 2, content: '从正确性/相关性/无幻觉/语气四维打分（0-1）：\n问题：{{ question }}\n答案：{{ answer }}', content_hash: 'd2c8f1a7e9b3', variables: ['question', 'answer'], parent_id: 4, change_note: '明确分值范围', author: 'demo', status: 'prod', created_at: T('10:00:00', 26) },
+  { id: 4, template_id: 2, version_no: 1, content: '请给答案打分：{{ answer }}', content_hash: 'e4a9b3c1d7f2', variables: ['answer'], parent_id: null, change_note: '初版', author: 'demo', status: 'archived', created_at: T('10:00:00', 22) },
+];
+
+export const promptExperiments: PromptExperiment[] = [
+  {
+    id: 1, template_id: 1, name: '引用约束 A/B', variant_a: 2, variant_b: 3,
+    traffic_split: 0.5, metric: 'judge_score', sample_min: 30,
+    start_at: T('09:00:00', 27), end_at: null, status: 'running',
+    result: { n_a: 42, n_b: 40, mean_a: 0.782, mean_b: 0.841, lift: 0.0754, t_stat: 2.31, p_value: 0.0231, significant: true, ci95: [0.012, 0.138], winner: 3, auto_promoted: true },
+    winner: 3,
+  },
+];

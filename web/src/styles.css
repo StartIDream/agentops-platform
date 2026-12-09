@@ -252,3 +252,8 @@ body {
 .guardrail-flag.guardrail-escalated { border-left-color: #8e56ff; background: #f3f0ff; }
 .guardrail-flag code { color: #8f959e; font-size: 11px; }
 @media (max-width: 1100px) { .guardrail-grid { grid-template-columns: 1fr; } .guard-row { grid-template-columns: 120px 40px 80px 1fr 44px 52px; } .guard-snippet { grid-column: 1 / -1; } }
+
+/* Prompt 实验室：版本双栏对比与 diff */
+.diff-pane { margin: 0; padding: 12px; background: #f7f8fa; border: 1px solid #e5e6eb; border-radius: 6px; font-family: 'SFMono-Regular', Consolas, monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
+.diff-result { background: #fbfbfd; }
+@media (max-width: 1100px) { .diff-pane { font-size: 11px; } }

@@ -10,6 +10,7 @@ import KnowledgePage from './pages/KnowledgePage';
 import TracePage from './pages/TracePage';
 import EvalPage from './pages/EvalPage';
 import GuardrailPage from './pages/GuardrailPage';
+import PromptLabPage from './pages/PromptLabPage';
 import { getToken } from './api';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -29,6 +30,7 @@ export default function App() {
       <Route path="/dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
       <Route path="/traces" element={<RequireAuth><TracePage /></RequireAuth>} />
       <Route path="/eval" element={<RequireAuth><EvalPage /></RequireAuth>} />
+      <Route path="/prompt-lab" element={<RequireAuth><PromptLabPage /></RequireAuth>} />
       <Route path="/guardrail" element={<RequireAuth><GuardrailPage /></RequireAuth>} />
     </Routes>
   );

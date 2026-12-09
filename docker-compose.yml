@@ -10,9 +10,13 @@ services:
     env_file:
       - .env
     # 阶段 D：把 Collector 地址透传给 Node SDK（未配置 OTel 时 SDK 自动 no-op）
+    # 阶段 B 补齐：容器间用服务名 ai-service 访问 Python（覆盖 .env 里的 127.0.0.1）
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
       OTEL_SERVICE_NAME: agentops-node
+      AI_SERVICE_URL: http://ai-service:8000
+    depends_on:
+      - ai-service
     volumes:
       - ./data:/app/data
     restart: unless-stopped
@@ -34,6 +38,33 @@ services:
     depends_on:
       - server
     restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # 阶段 B 补齐：Python FastAPI / LangGraph AI 服务（双引擎的 langgraph 模式）
+  # 默认随 compose 启动；无 OPENAI_API_KEY 时自动 Mock，开箱即跑。
+  # ---------------------------------------------------------------------------
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.11-slim}
+    env_file:
+      - .env
+    environment:
+      # 容器内地址覆盖 .env 里的宿主机地址，供 Redis checkpointer / OTLP 使用
+      REDIS_URL: ${REDIS_URL:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
+      OTEL_SERVICE_NAME: agentops-ai-service
+      DB_PATH: data/ai-service.db
+    volumes:
+      - ./data/ai-service:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
 
   # ---------------------------------------------------------------------------
   # 阶段 D · 跨语言统一可观测栈：docker compose --profile observability up -d
@@ -117,7 +148,9 @@ services:
   # 用于真实验证 Redis 幂等/Redisson 锁、RabbitMQ ACK/DLQ、MySQL Flyway 迁移。
   # ---------------------------------------------------------------------------
   redis:
-    image: ${REDIS_IMAGE:-docker.m.daocloud.io/redis:7-alpine}
+    # Redis Stack：langgraph-checkpoint-redis 依赖 RediSearch(FT.*) 与 RedisJSON(JSON.SET)，
+    # 普通 redis 镜像缺少这两个模块，RedisSaver 会启动失败。
+    image: ${REDIS_IMAGE:-docker.m.daocloud.io/redis/redis-stack-server:latest}
     ports:
       - "6379:6379"
     healthcheck:

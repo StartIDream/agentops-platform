@@ -53,5 +53,5 @@ AI_SERVICE_URL=http://127.0.0.1:8000
 
 见 `app/core/config.py`，全部走环境变量：`OPENAI_API_KEY` / `OPENAI_BASE_URL` / `DEFAULT_MODEL` / `REDIS_URL` / `OTEL_EXPORTER_OTLP_ENDPOINT` / `AB_MIN_SAMPLES` 等。
 
-- `REDIS_URL` 配置后用 `RedisSaver` 跨实例断点续跑，否则 `MemorySaver`（仅单进程）。
+- `REDIS_URL` 配置后用 `RedisSaver` 跨实例断点续跑，否则 `MemorySaver`（仅单进程）。**注意**：`langgraph-checkpoint-redis` 依赖 RediSearch（`FT.*`）与 RedisJSON（`JSON.SET`），必须用 **Redis Stack**（`docker compose --profile infra up -d redis`，镜像 `redis/redis-stack-server`）；普通 `redis:alpine` 会在 `setup()` 阶段报 `unknown command`。验证脚本：`REDIS_URL=redis://127.0.0.1:6379/1 .venv/Scripts/python.exe scripts/verify_checkpointer_redis.py`。
 - `OTEL_EXPORTER_OTLP_ENDPOINT` 配置后导出 Span，未配置时仅透传 `traceparent`。

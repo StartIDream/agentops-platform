@@ -352,3 +352,59 @@ export interface ReviewRecord {
   status: string;
   created_at: string;
 }
+
+// Prompt 实验室（阶段 B）
+export interface PromptTemplate {
+  id: number;
+  name: string;
+  scene: string;
+  description: string | null;
+  owner: string | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PromptVersion {
+  id: number;
+  template_id: number;
+  version_no: number;
+  content: string;
+  content_hash: string;
+  variables: string[];
+  parent_id: number | null;
+  change_note: string | null;
+  author: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface PromptExperiment {
+  id: number;
+  template_id: number;
+  name: string | null;
+  variant_a: number;
+  variant_b: number;
+  traffic_split: number;
+  metric: string;
+  sample_min: number;
+  start_at: string;
+  end_at: string | null;
+  result: ExperimentEvaluation | null;
+  winner: number | null;
+  status: string;
+}
+
+export interface ExperimentEvaluation {
+  n_a: number;
+  n_b: number;
+  mean_a: number;
+  mean_b: number;
+  lift: number;
+  t_stat: number;
+  p_value: number;
+  significant: boolean;
+  ci95: [number, number];
+  winner: number | null;
+  auto_promoted: boolean;
+}

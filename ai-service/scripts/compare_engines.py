@@ -154,7 +154,7 @@ async def main() -> None:
         "avgHallucinationFree": ("无幻觉均分", "有引用/含知识库关键词"),
         "avgTone": ("语气均分", "礼貌用词命中"),
         "avgScore": ("Judge 综合均分", "0.4/0.3/0.2/0.1 加权"),
-        "citationRecall": ("引用覆盖率", "至少输出 1 条 citation 的用例占比"),
+        "citationRecall": ("引用覆盖率（⚠️口径不同，不可比）", "Node=命中 expected_citations 的比例（黄金集未声明该字段，分母为 0 恒为 0）；Python=输出至少 1 条 citation 的用例占比"),
         "toolCallAccuracy": ("工具调用合理率", "无工具调用或命中预期工具"),
         "avgLatencyMs": ("平均延迟 (ms)", "含 RAG + LLM + 护栏"),
         "avgTokens": ("平均 Token", "prompt + completion"),
@@ -162,9 +162,9 @@ async def main() -> None:
     for key, (name, desc) in label.items():
         nv = node_metrics.get(key, "—")
         pv = py_metrics.get(key, "—")
-        if isinstance(nv, float):
+        if isinstance(nv, (int, float)) and not isinstance(nv, bool):
             nv = f"{nv * 100:.2f}%" if key in ("passRate", "citationRecall", "toolCallAccuracy") else f"{nv:.4f}"
-        if isinstance(pv, float):
+        if isinstance(pv, (int, float)) and not isinstance(pv, bool):
             pv = f"{pv * 100:.2f}%" if key in ("passRate", "citationRecall", "toolCallAccuracy") else f"{pv:.4f}"
         rows.append(f"| {name} | {nv} | {pv} | {desc} |")
 
@@ -184,16 +184,19 @@ async def main() -> None:
         )
     if node_metrics.get("citationRecall", 0) == 0 and py_metrics["citationRecall"] > 0:
         diff_lines.append(
-            "- 引用覆盖率：Node 基线为 0，是因为该次 `npm run eval` 运行时 RAG 种子迁移尚未落地"
-            "（阶段 A 修复前历史数据）；LangGraph 侧 RAG 种子 5 条 FAQ 全程可用，故引用覆盖率真实为 "
-            f"{py_metrics['citationRecall'] * 100:.0f}%。此项差异来自数据版本，不代表引擎能力差异。"
+            "- 引用覆盖率：**两侧公式不同，不可直接比较**。Node 侧该指标 = 命中用例声明的 "
+            "`expected_citations` 的比例；当前 100 条黄金集未声明该字段（`CaseInput` 无此字段），"
+            "分母恒为 0，故 Node 值恒为 0（与 RAG 种子是否落地无关）。Python 侧该指标 = "
+            f"输出至少 1 条 citation 的用例占比，实测 {py_metrics['citationRecall'] * 100:.0f}%。"
+            "此项不构成引擎能力差异；若要严格对比，需先给黄金集补充 expected_citations 字段并统一两侧算法。"
         )
     pr = node_metrics.get("passRate")
     if pr is not None:
         diff_lines.append(
             f"- 通过率：LangGraph {py_metrics['passRate'] * 100:.0f}% vs Node {pr * 100:.0f}%，"
-            f"差异 {py_metrics['passRate'] - pr:+.2f}，在 Mock 降级噪声范围内，"
-            "两引擎均达到 CI 门禁阈值。"
+            f"差异 {py_metrics['passRate'] - pr:+.0%}。本次 Node 侧 Judge 正确性与相关性评分均高于"
+            " Python（Mock 实现与启发式打分细节不同），但两侧均在 Mock 降级模式下运行、均达到 CI 门禁阈值；"
+            "该差异反映 Mock 与启发式评分的表现，不是真实 LLM 的能力差距。"
         )
     diff_lines.append(
         "- 工具调用合理率：LangGraph 侧部分用例 Mock LLM 未触发预期工具调用，"

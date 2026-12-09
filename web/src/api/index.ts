@@ -160,6 +160,45 @@ export const api = {
       method: 'PATCH', body: JSON.stringify({ config }),
     }),
 
+  // Prompt 实验室（阶段 B · 经 Node 代理到 Python ai-service）
+  listPromptTemplates: () => request<import('../types').PromptTemplate[]>('/prompts/templates'),
+  createPromptTemplate: (data: unknown) => request<{ id: number; name: string }>('/prompts/templates', {
+    method: 'POST', body: JSON.stringify(data),
+  }),
+  listPromptVersions: (name: string) =>
+    request<import('../types').PromptVersion[]>(`/prompts/${encodeURIComponent(name)}/versions`),
+  getPublishedPrompt: (name: string) =>
+    request<import('../types').PromptVersion>(`/prompts/${encodeURIComponent(name)}/published`),
+  createPromptVersion: (name: string, data: unknown) =>
+    request<import('../types').PromptVersion>(`/prompts/${encodeURIComponent(name)}/versions`, {
+      method: 'POST', body: JSON.stringify(data),
+    }),
+  publishPromptVersion: (name: string, versionId: number, status: string) =>
+    request<{ ok: boolean }>(`/prompts/${encodeURIComponent(name)}/versions/${versionId}/publish`, {
+      method: 'POST', body: JSON.stringify({ status }),
+    }),
+  rollbackPrompt: (name: string, versionId: number) =>
+    request<{ ok: boolean }>(`/prompts/${encodeURIComponent(name)}/rollback`, {
+      method: 'POST', body: JSON.stringify({ versionId }),
+    }),
+  diffPrompt: (name: string, fromId: number, toId: number) =>
+    request<{ diff: string }>(`/prompts/${encodeURIComponent(name)}/diff?from_id=${fromId}&to_id=${toId}`),
+  renderPrompt: (name: string, versionId: number | null, variables: Record<string, unknown>) =>
+    request<{ rendered: string }>(`/prompts/${encodeURIComponent(name)}/render`, {
+      method: 'POST', body: JSON.stringify({ versionId, variables }),
+    }),
+
+  // A-B 实验
+  listExperiments: (status?: string) =>
+    request<import('../types').PromptExperiment[]>(`/experiments${status ? `?status=${status}` : ''}`),
+  createExperiment: (data: unknown) =>
+    request<import('../types').PromptExperiment>('/experiments', { method: 'POST', body: JSON.stringify(data) }),
+  getExperiment: (id: number) => request<import('../types').PromptExperiment>(`/experiments/${id}`),
+  evaluateExperiment: (id: number, autoPromote: boolean) =>
+    request<import('../types').ExperimentEvaluation>(`/experiments/${id}/evaluate`, {
+      method: 'POST', body: JSON.stringify({ autoPromote }),
+    }),
+
   // 人工确认
   listReviews: (status = 'pending') => request<import('../types').ReviewRecord[]>(`/review/queue?status=${status}`),
   approveReview: (id: string, note?: string) => request<unknown>(`/review/queue/${id}/approve`, { method: 'POST', body: JSON.stringify({ note }) }),

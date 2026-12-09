@@ -10,8 +10,9 @@ Node `server/src/db/schema.sql` 的 24 张业务表，在 Java 侧由两个 Flyw
 |---|---|---|
 | `V1__init.sql` | 6 | 4 张与 Node 同名（users / api_keys / audit_logs / review_queue）+ 2 张 Java 业务底座特有（agent_configs / message_idempotency） |
 | `V2__node_tables.sql` | 20 | 从 Node DDL **自动生成**（`observability/scripts/gen_schema_v2.py`），列名逐列对齐 |
+| `V3__prompt_experiments.sql` | 4 | Prompt 实验室（`prompt_templates` / `prompt_versions` / `prompt_experiments` / `prompt_scores`），从 Python `ai-service/app/prompts/store.py` 的 SQLite schema 迁为 MySQL 8 |
 
-合计 4 + 20 = **24 张 Node 表全覆盖**，`SchemaConsistencyTest.node24TablesCoveredByJavaMigrations` 自动断言。
+合计 V1+V2 覆盖 **24 张 Node 表全覆盖**，`SchemaConsistencyTest.node24TablesCoveredByJavaMigrations` 自动断言；V3 另补 4 张 Prompt 表，真实 MySQL 8 上 V1+V2+V3 共建成 **30 表**，`SchemaConsistencyTest.promptTablesMatchPythonStoreAndH2` 断言 Python 声明的四表在 MySQL/H2 中列集合一致（`observability/scripts/verify-infra.sh` 用真实容器复验）。
 
 ## 一致性比对的两个层次（诚实区分）
 
@@ -27,7 +28,7 @@ Node `server/src/db/schema.sql` 的 24 张业务表，在 Java 侧由两个 Flyw
 
 ## H2 与 MySQL 对齐
 
-`h2-schema.sql`（V1 对应）+ `h2-schema-v2.sql`（V2 对应）用于本地/CI 无 MySQL 时的等价验证，去掉 MySQL 专有 `ENGINE=InnoDB` 语法。`SchemaConsistencyTest.h2SchemaMatchesMysqlMigration` 断言两者表集合一致。
+`h2-schema.sql`（V1 对应）+ `h2-schema-v2.sql`（V2 对应）+ `h2-schema-v3.sql`（V3 对应）用于本地/CI 无 MySQL 时的等价验证，去掉 MySQL 专有 `ENGINE=InnoDB` 语法。`SchemaConsistencyTest.h2SchemaMatchesMysqlMigration` 断言 V2 两者表集合一致；`promptTablesMatchPythonStoreAndH2` 断言 V3 的 MySQL/H2 表集合一致且与 Python store.py 列对齐。
 
 ## 重新生成
 
