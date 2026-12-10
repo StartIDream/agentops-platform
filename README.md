@@ -15,7 +15,7 @@
 
 **技术栈**：Express · TypeScript · SQLite · React 18 · TDesign · Vite · **Python FastAPI · LangGraph · LangChain** · **Spring Boot 3 (JDK 17)** · **OpenTelemetry · Jaeger · Prometheus · Grafana** · Docker Compose
 
-> **为什么是三种语言？**（架构决策，见 `AgentOps_JD对齐改进方案.md`）Java 承担企业级业务底座、Python 承担 AI 图编排与 Prompt 实验、Node 承担实时流式编排与 BFF；这是「各司其职 + 异构链路可观测」的架构决策，而非技术栈堆砌。**三侧均由 OpenTelemetry 统一采集**：Java 通过 `-javaagent` 无侵入挂载、Node 通过 `@opentelemetry/sdk-node` 自动插桩、Python 通过 OTLP exporter + propagator 恢复 remote parent，三者经 W3C `traceparent` 串成同一 traceId，在 Jaeger 里呈现为一条完整瀑布图（见下方「阶段 D」）。未配置 OTLP endpoint 时三端全部降级为透传/no-op，零外部依赖。
+> **为什么是三种语言？**Java 承担企业级业务底座、Python 承担 AI 图编排与 Prompt 实验、Node 承担实时流式编排与 BFF；这是「各司其职 + 异构链路可观测」的架构决策，而非技术栈堆砌。**三侧均由 OpenTelemetry 统一采集**：Java 通过 `-javaagent` 无侵入挂载、Node 通过 `@opentelemetry/sdk-node` 自动插桩、Python 通过 OTLP exporter + propagator 恢复 remote parent，三者经 W3C `traceparent` 串成同一 traceId，在 Jaeger 里呈现为一条完整瀑布图（见下方「阶段 D」）。未配置 OTLP endpoint 时三端全部降级为透传/no-op，零外部依赖。
 
 > 完整设计方案、接口规范与数据库说明见 [`docs/`](./docs/)。
 
