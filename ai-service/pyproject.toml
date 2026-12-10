@@ -23,7 +23,9 @@ dependencies = [
   "opentelemetry-api>=1.25",
   "opentelemetry-sdk>=1.25",
   "opentelemetry-exporter-otlp>=1.25",
-  "opentelemetry-instrumentation-fastapi>=0.46",
+  # 不声明 opentelemetry-instrumentation-fastapi：其全部版本均为 beta(0.xxbN)，
+  # pip 默认跳过预发布会导致解析失败；代码为手动 OTel 埋点，无需自动 instrumentation。
+  # 详见 requirements.txt 中的说明。
 ]
 
 [project.optional-dependencies]
