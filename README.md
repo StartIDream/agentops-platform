@@ -21,6 +21,19 @@
 
 ---
 
+## 目录
+
+- [在线演示](#在线演示)
+- [界面预览](#界面预览)
+- [一、快速启动（本地模式，无需 Docker）](#一快速启动本地模式无需-docker)
+- [二、Docker 部署](#二docker-部署)
+- [三、LLM 模式](#三llm-模式)
+- [四、已实现功能](#四已实现功能)
+- [五、演示账号与调试入口](#五演示账号与调试入口)
+- [六、常见问题](#六常见问题)
+
+---
+
 ## 在线演示
 
 **https://startidream.github.io/agentops-platform/**
@@ -194,19 +207,6 @@ bash observability/scripts/verify-jaeger-e2e.sh
     <td width="50%" valign="top"><img src="docs/screenshots/06-dashboard.png" alt="数据看板"/><br/><sub><b>数据看板</b>：基于真实 Trace 的运行时指标</sub></td>
   </tr>
 </table>
-
-## 目录
-
-- [在线演示](#在线演示)
-- [界面预览](#界面预览)
-- [一、快速启动（本地模式，无需 Docker）](#一快速启动本地模式无需-docker)
-- [二、Docker 部署](#二docker-部署)
-- [三、LLM 模式](#三llm-模式)
-- [四、已实现功能](#四已实现功能)
-- [五、演示账号与调试入口](#五演示账号与调试入口)
-- [六、常见问题](#六常见问题)
-
----
 
 ## 一、快速启动（本地模式，无需 Docker）
 
