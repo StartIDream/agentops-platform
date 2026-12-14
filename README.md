@@ -314,7 +314,8 @@ docker compose logs -f server ai-service
 | 项 | 状态 | 原因 / 影响 |
 |---|---|---|
 | 业务数据真实性 | **全 Demo 种子** | 无真实用户流量、无真实知识库；LLM 输出为确定性 Mock。工程方法可迁移，但**不能回答"真实业务效果如何"** |
-| LLM-as-Judge / 会话摘要 | **规则降级版** | 当前是启发式打分（权重 0.4/0.3/0.2/0.1）与规则摘要，完整 LLM 实现未落地；Judge 仅用于同口径前后回归对比，不作绝对质量结论 |
+| LLM-as-Judge | **有真实 LLM 路径，默认降级** | `EvalService.ts` / `judge_chain.py` 在配置真实 Key 时走 LLM 打分（`judgeMode: 'llm'`）；无 Key / Mock 模式下降级为启发式（权重 0.4/0.3/0.2/0.1）。所有评测数字均在 Mock 降级下产出，仅用于同口径前后回归对比，不作绝对质量结论 |
+| 会话摘要自动生成 | **未落地** | `ContextBuilder` 仅读取库中已有摘要并注入上下文，自动摘要生成（原计划 D12）未实现；当前无真实摘要产出链路 |
 | 引用覆盖率口径 | **不可比** | 黄金集未声明 `expected_citations`，Node 侧分母恒 0；已在对比报告中更正原错误解释。需补字段并统一两侧算法 |
 | Redis 断点续跑端到端 | **未闭环** | 代码已修（兼容新旧版 API）、compose 已换 Redis Stack、验证脚本已备；卡在镜像拉取受网络限制，非代码问题 |
 | Jenkins 完整流水线 | **未跑完整 job** | 环境无 controller / Sonar / Registry；`verify-jenkins-stages.sh` 逐个真跑了各 stage 命令，证据 `jenkins-stages-local.json` 明确标注边界 |
