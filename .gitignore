@@ -34,6 +34,8 @@ Thumbs.db
 target/
 *.class
 *.jar
+# Maven wrapper 必须入库，否则 ./mvnw 无法引导（注意：行尾 # 不是 gitignore 注释，故注释独占一行）
+!platform-service/.mvn/wrapper/maven-wrapper.jar
 platform-service/.agent/           # 阶段 D：自动下载的 OTel javaagent jar
 platform-service/scripts/.agent/   # 兼容旧路径
 

@@ -50,6 +50,10 @@ jobs:
         working-directory: web
         run: npm run build
 
+      - name: Run web tests with coverage
+        working-directory: web
+        run: npm run test:coverage
+
   ai-service:
     name: Python AI service (pytest)
     runs-on: ubuntu-latest
@@ -84,11 +88,11 @@ jobs:
 
       - name: Run Maven tests
         working-directory: platform-service
-        run: mvn -B test
+        run: ./mvnw -B test
 
       - name: Package jar
         working-directory: platform-service
-        run: mvn -B -DskipTests package
+        run: ./mvnw -B -DskipTests package
 
   eval-gate:
     name: LLM-as-Judge eval gate (Mock LLM)

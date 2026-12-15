@@ -30,7 +30,7 @@
 |---|---|
 | 只跑核心（Node + 前端） | Node.js 20+ |
 | 双引擎（+ Python） | 再加 Python 3.11+ |
-| Java 平台层 | 再加 JDK 17+ / Maven 3.9+（**可选**，主链路不依赖） |
+| Java 平台层 | 再加 JDK 17+（**可选**，主链路不依赖）；Maven 用仓库自带的 `./mvnw` wrapper，无需本地安装 |
 | Docker 部署 | Docker Engine + Docker Compose v2 |
 
 **无 LLM 密钥也能跑**：`OPENAI_API_KEY` 留空时，Node 与 Python 两侧同时进入确定性 Mock 模式，CI、评测、演示全部离线可复现。
@@ -82,7 +82,7 @@ cd ai-service && python -m venv .venv
 | Prometheus | <http://localhost:9090> | 同上 |
 | Grafana | <http://localhost:3001> | 同上，默认 `admin/admin` |
 | RabbitMQ 管理台 | <http://localhost:15672> | `infra` profile |
-| Java 网关 | <http://localhost:8081> | `observability` profile，**需先 `mvn package` 生成 fat jar** |
+| Java 网关 | <http://localhost:8081> | `observability` profile，**需先 `./mvnw package` 生成 fat jar** |
 
 ### 演示账号与双引擎切换
 
@@ -175,9 +175,9 @@ agent-platform/
 
 | Job | 内容 |
 |---|---|
-| `build` | server：build / lint / format:check / **test:coverage**；web：build |
+| `build` | server：build / lint / format:check / **test:coverage**；web：build + **test:coverage** |
 | `ai-service` | Python `pytest`（SSE 契约、护栏、Prompt、A/B、RAG） |
-| `java-service` | `mvn -B test` + `mvn -B -DskipTests package` |
+| `java-service` | `./mvnw -B test` + `./mvnw -B -DskipTests package`（CI 走 wrapper，与本地一致） |
 | `eval-gate` | `npm run eval -- --threshold 0.7`，通过率低于阈值直接非零退出 |
 | `observability` | 校验 YAML/JSON 配置、全 profile compose 配置、Node/Python `traceparent` 同 traceId 断言 |
 
@@ -187,10 +187,11 @@ agent-platform/
 
 | 套件 | 命令 | 结果 |
 |---|---|---|
-| Node Vitest | `cd server && npx vitest run` | 10 文件 / **59 passed** |
+| Node Vitest | `cd server && npx vitest run` | 11 文件 / **71 passed** |
+| Web Vitest | `cd web && npm test` | 1 文件 / **15 passed**（API 契约层） |
 | Python pytest | `cd ai-service && python -m pytest` | **27 用例** |
-| Java JUnit | `cd platform-service && mvn -B test` | **31 个 @Test** |
-| 覆盖率 | `cd server && npm run test:coverage` | **76.61% ≥ 60%** |
+| Java JUnit | `cd platform-service && ./mvnw -B test` | **31 个 @Test** |
+| 覆盖率 | `cd server && npm run test:coverage` | **84.01% ≥ 60%**（EvalService 75.52%）；web **97.17% ≥ 60%** |
 
 ### 4.3 评测与双引擎对比
 
@@ -252,7 +253,7 @@ python platform-service/scripts/bench.py http://127.0.0.1:8099/health 40 20
 | `jaeger` | observability | 16686 | |
 | `prometheus` | observability | 9090 | 依赖 `otel-collector` |
 | `grafana` | observability | 3001 → 3000 | 默认 `admin/admin` |
-| `platform-gateway` | observability | 8081 | 需先 `mvn -B -DskipTests package` 生成 fat jar |
+| `platform-gateway` | observability | 8081 | 需先 `./mvnw -B -DskipTests package` 生成 fat jar |
 | `redis` | infra | 6379 | 默认 Redis Stack 镜像 |
 | `rabbitmq` | infra | 5672 / 15672 | |
 | `mysql` | infra | 3306 | |
@@ -322,7 +323,7 @@ docker compose logs -f server ai-service
 | 向量数据库 | **未接入** | 当前 BM25 + 本地哈希向量，见第 3 节选型说明 |
 | 100 并发真实混合检索 / SSE 长连接 | **未测** | 需真实 RAG 语料 + 向量库 + 完整 Agent 链路，见 `platform-service/docs/jvm-tuning.md`「诚实边界」表 |
 | 部分文档中的量化数字 | **无落盘证据** | 如 `Recall@3 = 100%`、`并行召回 1.80×`：前者引用的 `docs/sample-kb.md` 是语料文档而非报告，后者在 `platform-service/docs/jvm-tuning.md` 中指向的证据 JSON 并未入库。本文因此未把它们列入第 4 节证据表，引用时需自行复跑 |
-| Java 平台层链路 | **独立可选** | 需 `mvn package` + `observability` profile；主链路（server/web/ai-service）不依赖它 |
+| Java 平台层链路 | **独立可选** | 需 `./mvnw package` + `observability` profile；主链路（server/web/ai-service）不依赖它 |
 
 ---
 
