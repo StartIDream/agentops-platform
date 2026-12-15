@@ -122,14 +122,14 @@ agent-platform/
 │   ├── src/routes/         # 11 个路由（agents, conversations, eval, rag, promptProxy ...）
 │   ├── src/db/             # schema.sql（24 表）+ 迁移
 │   ├── scripts/eval-cli.ts # 评测 CLI，可直挂 CI 门禁
-│   ├── tests/              # Vitest（10 文件 / 59 用例）
+│   ├── tests/              # Vitest（13 文件 / 78 用例）
 │   └── reports/            # eval-latest.{json,md}、engine-comparison.md
 ├── ai-service/             # Python 智能层
 │   ├── app/graphs/         # agent_graph.py / checkpointer.py / nodes/
 │   ├── app/prompts/        # 版本链、A/B 实验、store
 │   ├── app/rag/            # BM25 + 哈希向量 + RRF + Rerank
 │   ├── scripts/            # compare_engines.py / verify_checkpointer_redis.py / e2e_check.py
-│   └── tests/              # pytest（27 用例）
+│   └── tests/              # pytest（31 用例）
 ├── platform-service/       # Java 平台层（Maven 多模块）
 │   ├── platform-{gateway,auth,common,config,audit,task}/
 │   ├── platform-gateway/src/main/resources/db/migration/  # V1(6) + V2(20) + V3(4) = 30 表
@@ -187,21 +187,21 @@ agent-platform/
 
 | 套件 | 命令 | 结果 |
 |---|---|---|
-| Node Vitest | `cd server && npx vitest run` | 11 文件 / **71 passed** |
+| Node Vitest | `cd server && npx vitest run` | 13 文件 / **78 passed** |
 | Web Vitest | `cd web && npm test` | 1 文件 / **15 passed**（API 契约层） |
-| Python pytest | `cd ai-service && python -m pytest` | **27 用例** |
+| Python pytest | `cd ai-service && python -m pytest` | **31 用例** |
 | Java JUnit | `cd platform-service && ./mvnw -B test` | **31 个 @Test** |
-| 覆盖率 | `cd server && npm run test:coverage` | **84.01% ≥ 60%**（EvalService 75.52%）；web **97.17% ≥ 60%** |
+| 覆盖率 | `cd server && npm run test:coverage` | **84.07% ≥ 60%**（EvalService 75.75%）；web **97.17% ≥ 60%** |
 
 ### 4.3 评测与双引擎对比
 
-`server/reports/eval-latest.json`：100 条黄金集、**100/100 通过**、综合均分 **0.841**、平均延迟 2041ms（Mock 逐字输出含人为 sleep，不代表真实 LLM）。
+`server/reports/eval-latest.json`：100 条黄金集、**86/100 通过**、综合均分 **0.814**、平均延迟 1584ms（Mock 逐字输出含人为 sleep，不代表真实 LLM）、**引用覆盖率 1.0**。
 
-`server/reports/engine-comparison.md` 是同一黄金集跑 Node 与 LangGraph 的对比。这里保留一条**主动纠错**：
+`server/reports/engine-comparison.md` 是同一黄金集跑 Node 与 LangGraph 的对比。引用覆盖率曾有**口径不一致**的历史问题，现已闭环：
 
-> **引用覆盖率两侧口径不同，不可直接比较**。Node 侧公式为「命中黄金集声明的 `expected_citations` 比例」，而 100 条黄金集并未声明该字段，分母恒为 0，故 Node 值恒为 0.00%（与 RAG 种子是否落地无关）；Python 侧为「输出至少 1 条 citation 的用例占比」，实测 80.00%。这是**评测设计缺陷，不是引擎能力差异**。报告原先把该差异解释为「RAG 种子迁移未落地」，已更正。
+> 原 Node 侧按「命中 `expected_citations` 比例」计算，但黄金集未声明该字段、分母恒 0；Python 侧按「输出至少 1 条 citation 的占比」计算，两者不可比。现已在黄金集为知识类用例补声明 `expected_citations`（文档名），并把两侧统一为同一公式（命中声明引用 ÷ 声明总数）。重跑 Node 侧 citationRecall 由 0 → **1.0**，证据见 `observability/evidence/eval-citation-recall.json`。
 
-通过率 100% vs 83%、延迟 2041ms vs 27ms 的差异，同样主要来自两侧 Mock 实现与启发式打分细节，**不是真实 LLM 的能力差距**；两侧均在 Mock 降级模式下运行且都达到门禁阈值。
+通过率、延迟的差异主要来自两侧 Mock 实现与启发式打分细节，**不是真实 LLM 的能力差距**；两侧均在 Mock 降级模式下运行且都达到门禁阈值。
 
 ### 4.4 可复跑脚本
 
@@ -236,6 +236,8 @@ python platform-service/scripts/bench.py http://127.0.0.1:8099/health 40 20
 | `jvm-gc-summary.json` / `jvm-gc-bench.log` | 81 次 Young GC、**0 次 Full GC**、平均暂停 1.65ms、P95 3.876ms |
 | `jenkins-stages-local.json` | 5 个 stage 的本机等价命令全部通过；**明确标注「非完整 Jenkins job」** |
 | `checkpointer-redis-resume.json` | Redis Stack 上 **RedisSaver 跨实例断点续跑通过**：实例 A 在 interrupt 点落库，新建的 RedisSaver 实例读到同一 thread 的断点并 `Command(resume)` 续跑到 END；`passed: true` |
+| `eval-citation-recall.json` | 引用覆盖率口径统一后实跑：100 条评测 **citationRecall = 1.0**（20 条知识用例命中 `expected_citations`），口径统一前分母恒 0 |
+| `parallel-retrieval-bench.json` | JVM 方法级微基准（200 次、模拟 12ms 检索）：串行 P95 26.913ms vs 并行 14.943ms，**1.80×**；源自 `ParallelRetrievalBenchIT` 的 surefire 报告 |
 
 `server/reports/` 另有 `eval-latest.json` / `eval-latest.md` / `engine-comparison.md`。
 
@@ -317,13 +319,13 @@ docker compose logs -f server ai-service
 |---|---|---|
 | 业务数据真实性 | **全 Demo 种子** | 无真实用户流量、无真实知识库；LLM 输出为确定性 Mock。工程方法可迁移，但**不能回答"真实业务效果如何"** |
 | LLM-as-Judge | **有真实 LLM 路径，默认降级** | `EvalService.ts` / `judge_chain.py` 在配置真实 Key 时走 LLM 打分（`judgeMode: 'llm'`）；无 Key / Mock 模式下降级为启发式（权重 0.4/0.3/0.2/0.1）。所有评测数字均在 Mock 降级下产出，仅用于同口径前后回归对比，不作绝对质量结论 |
-| 会话摘要自动生成 | **未落地** | `ContextBuilder` 仅读取库中已有摘要并注入上下文，自动摘要生成（原计划 D12）未实现；当前无真实摘要产出链路 |
-| 引用覆盖率口径 | **不可比** | 黄金集未声明 `expected_citations`，Node 侧分母恒 0；已在对比报告中更正原错误解释。需补字段并统一两侧算法 |
+| 会话摘要自动生成 | **已闭环**（`SummaryService`） | 在两引擎 assistant 消息落库后异步生成摘要写入 `conversations.summary`，下一轮由 `ContextBuilder` 注入；真实 Key 走 LLM、Mock 走提取式启发式，失败静默。5 个单测覆盖阈值/幂等/落库 |
+| 引用覆盖率口径 | **已闭环**（`eval-citation-recall.json`） | 黄金集知识类用例补声明 `expected_citations`（文档名），Node/Python 两侧统一为"命中声明引用÷声明总数"同公式；实跑 citationRecall 从恒 0 → **1.0**，可比 |
 | Redis 断点续跑端到端 | **已闭环**（`checkpointer-redis-resume.json`） | 配置 `REDIS_URL` 指向 Redis Stack 后，实例 A 落库、新实例 B 读断点并 resume 到 END 已实跑通过。留空 `REDIS_URL` 时仍降级内存，属默认配置选择而非功能缺失 |
 | Jenkins 完整流水线 | **未跑完整 job** | 环境无 controller / Sonar / Registry；`verify-jenkins-stages.sh` 逐个真跑了各 stage 命令，证据 `jenkins-stages-local.json` 明确标注边界 |
 | 向量数据库 | **未接入** | 当前 BM25 + 本地哈希向量，见第 3 节选型说明 |
 | 100 并发真实混合检索 / SSE 长连接 | **未测** | 需真实 RAG 语料 + 向量库 + 完整 Agent 链路，见 `platform-service/docs/jvm-tuning.md`「诚实边界」表 |
-| 部分文档中的量化数字 | **无落盘证据** | 如 `Recall@3 = 100%`、`并行召回 1.80×`：前者引用的 `docs/sample-kb.md` 是语料文档而非报告，后者在 `platform-service/docs/jvm-tuning.md` 中指向的证据 JSON 并未入库。本文因此未把它们列入第 4 节证据表，引用时需自行复跑 |
+| 部分文档中的量化数字 | **已补证** | `并行召回 1.80×` 的 `parallel-retrieval-bench.json` 已从 `ParallelRetrievalBenchIT` 的 surefire 报告提取入库；`Recall@3 = 100%` 属无独立出处的说法，已移除，改以 `eval-citation-recall.json` 的真实 citationRecall=1.0 作为引用命中证据 |
 | Java 平台层链路 | **独立可选** | 需 `./mvnw package` + `observability` profile；主链路（server/web/ai-service）不依赖它 |
 
 ---
@@ -340,12 +342,6 @@ docker compose logs -f server ai-service
 | [`ai-service/README.md`](ai-service/README.md) | Python 服务启动、端点、双引擎切换 |
 | [`platform-service/docs/jvm-tuning.md`](platform-service/docs/jvm-tuning.md) | JVM 参数、40 并发实测、**诚实边界（未测项）** |
 | [`platform-service/docs/schema-mapping.md`](platform-service/docs/schema-mapping.md) | Java 侧表映射 |
-| [`server/reports/engine-comparison.md`](server/reports/engine-comparison.md) | 双引擎对比 + 口径纠错说明 |
-
----
-
-## 8. 许可
-
-[MIT](LICENSE) © 2026 StartIDream
+| [`server/reports/engine-comparison.md`](server/reports/engine-comparison.md) | 双引擎对比 + 口径说明 |
 
 在线演示站点由 `.github/workflows/pages.yml` 部署；CI 全绿状态见仓库 Actions。简历/面试引用时建议以「问题 → 方案 → 踩坑 → 证据」为主线叙述，先讲**可观测、可评测、可复现**如何解决，再展开三语言分工。

@@ -1,0 +1,9 @@
+{
+  "generated_at": "2026-12-15 06:32:53",
+  "run_id": "er_S3i-7TtoZ4Jw",
+  "dataset": "售后客服黄金测试集",
+  "total_cases": 100,
+  "pass_rate": 0.86,
+  "citation_recall": 1,
+  "note": "口径统一后：黄金集知识类用例(20条)声明 expected_citations=['售后 FAQ 手册']，Node 侧命中率。口径统一前分母恒 0；Python 侧 compare_engines.py 已改为同公式。Mock 模式下 20 条知识用例全部命中种子知识库引用。"
+}

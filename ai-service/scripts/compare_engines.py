@@ -33,13 +33,32 @@ def load_golden_cases() -> list[dict[str, str]]:
     conn = sqlite3.connect(str(NODE_DB))
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        "SELECT ec.input_text, ec.expected_output, ec.expected_tool_calls, ec.tags "
+        "SELECT ec.input_text, ec.expected_output, ec.expected_tool_calls, "
+        "ec.expected_citations, ec.tags "
         "FROM eval_cases ec JOIN eval_datasets ed ON ec.dataset_id = ed.id "
         "WHERE ed.name = ? AND ec.enabled = 1 ORDER BY ec.rowid",
         (GOLDEN_DATASET,),
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+def citation_recall(results: list[dict]) -> float:
+    """与 Node EvalService 同口径：命中声明引用的数量 / 声明引用总数。
+
+    两侧均按文档名包含关系匹配（a in b or b in a），避免 chunkId/docName 口径差异。
+    未声明任何 expected_citations 时返回 0（分母为 0，不产生虚假百分百）。
+    """
+    total = sum(len(r.get("expected_citations") or []) for r in results)
+    if not total:
+        return 0.0
+    hit = sum(
+        1
+        for r in results
+        for doc in (r.get("expected_citations") or [])
+        if any(doc in actual or actual in doc for actual in (r.get("citation_docs") or []) if actual)
+    )
+    return round(hit / total, 4)
 
 
 async def run_case(graph, case: dict[str, str], idx: int) -> dict:
@@ -83,12 +102,21 @@ async def run_case(graph, case: dict[str, str], idx: int) -> dict:
     tool_calls = [
         e.get("toolName") for e in events if e.get("type") == "tool_call" and e.get("toolName")
     ]
+    # 与 Node 侧口径对齐：expected_citations 是文档名，实际引用也取 docName
+    import json
+
+    try:
+        expected_citations = json.loads(case.get("expected_citations") or "[]")
+    except (ValueError, TypeError):
+        expected_citations = []
     return {
         "input": case["input_text"],
         "expected": case.get("expected_output") or "",
         "tags": case.get("tags") or "[]",
         "answer": answer,
         "citations": [c.get("chunkId") for c in citations],
+        "citation_docs": [c.get("docName", "") for c in citations],
+        "expected_citations": expected_citations,
         "tool_calls": tool_calls,
         "latency_ms": int((time.perf_counter() - started) * 1000),
         "usage": final.get("final_usage") or {"promptTokens": 0, "completionTokens": 0},
@@ -116,6 +144,7 @@ async def main() -> None:
     avg = lambda key: round(sum(r["judge"][key] for r in results) / n, 4)
     tokens = sum(r["usage"]["promptTokens"] + r["usage"]["completionTokens"] for r in results)
 
+    # 引用覆盖率：与 Node 侧同口径
     py_metrics = {
         "passRate": round(passed / n, 4),
         "avgCorrectness": avg("correctness"),
@@ -123,9 +152,7 @@ async def main() -> None:
         "avgHallucinationFree": avg("hallucination"),
         "avgTone": avg("tone"),
         "avgScore": avg("overall"),
-        "citationRecall": round(
-            sum(1 for r in results if r["citations"]) / n, 4
-        ),
+        "citationRecall": citation_recall(results),
         "toolCallAccuracy": round(
             sum(
                 1
@@ -154,7 +181,7 @@ async def main() -> None:
         "avgHallucinationFree": ("无幻觉均分", "有引用/含知识库关键词"),
         "avgTone": ("语气均分", "礼貌用词命中"),
         "avgScore": ("Judge 综合均分", "0.4/0.3/0.2/0.1 加权"),
-        "citationRecall": ("引用覆盖率（⚠️口径不同，不可比）", "Node=命中 expected_citations 的比例（黄金集未声明该字段，分母为 0 恒为 0）；Python=输出至少 1 条 citation 的用例占比"),
+        "citationRecall": ("引用覆盖率", "两引擎同口径：命中黄金集声明的 expected_citations（文档名）占声明总数的比例；仅知识类用例声明该字段"),
         "toolCallAccuracy": ("工具调用合理率", "无工具调用或命中预期工具"),
         "avgLatencyMs": ("平均延迟 (ms)", "含 RAG + LLM + 护栏"),
         "avgTokens": ("平均 Token", "prompt + completion"),
@@ -182,13 +209,13 @@ async def main() -> None:
             "Node 的 Mock 逐字输出含人为 sleep（12ms/字），Python Mock 无延迟，"
             "该差异主要来自 Mock 实现而非图编排本身；真实 LLM 模式需重新测量。"
         )
-    if node_metrics.get("citationRecall", 0) == 0 and py_metrics["citationRecall"] > 0:
+    node_cr = node_metrics.get("citationRecall")
+    py_cr = py_metrics.get("citationRecall")
+    if isinstance(node_cr, (int, float)) and isinstance(py_cr, (int, float)):
         diff_lines.append(
-            "- 引用覆盖率：**两侧公式不同，不可直接比较**。Node 侧该指标 = 命中用例声明的 "
-            "`expected_citations` 的比例；当前 100 条黄金集未声明该字段（`CaseInput` 无此字段），"
-            "分母恒为 0，故 Node 值恒为 0（与 RAG 种子是否落地无关）。Python 侧该指标 = "
-            f"输出至少 1 条 citation 的用例占比，实测 {py_metrics['citationRecall'] * 100:.0f}%。"
-            "此项不构成引擎能力差异；若要严格对比，需先给黄金集补充 expected_citations 字段并统一两侧算法。"
+            "- 引用覆盖率：两引擎现已**同口径**（命中黄金集声明的 `expected_citations` 文档名 "
+            f"÷ 声明总数）：Node {node_cr * 100:.2f}% / Python {py_cr * 100:.2f}%。"
+            "黄金集仅知识类用例声明该字段；差异反映两侧 RAG 检索命中率，而非公式不同。"
         )
     pr = node_metrics.get("passRate")
     if pr is not None:

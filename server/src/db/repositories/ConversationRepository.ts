@@ -112,6 +112,15 @@ class ConversationRepository extends BaseRepository {
     );
   }
 
+  /** 写入会话摘要（自动生成，供 ContextBuilder 下一轮注入）。 */
+  setSummary(conversationId: string, summary: string): void {
+    this.execute(
+      "UPDATE conversations SET summary = ?, updated_at = datetime('now') WHERE id = ?",
+      summary,
+      conversationId,
+    );
+  }
+
   /** 最近 N 条已完成消息（ContextBuilder 组装历史上下文用，返回顺序为 DESC）。 */
   listRecentDoneMessages(conversationId: string, limit = 10): Message[] {
     return this.queryAll<Message>(

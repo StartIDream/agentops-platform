@@ -12,6 +12,7 @@ import { retrieveService } from '../rag/RetrieveService.js';
 import type { RagContextItem } from '../llm/LLMClient.js';
 import { guardrailService } from '../guardrail/GuardrailService.js';
 import { reviewService } from '../review/ReviewService.js';
+import { summaryService } from './SummaryService.js';
 
 /** 解析模型：占位默认模型跟随环境 DEFAULT_MODEL，便于切换供应商而无需改库 */
 function resolveModel(agentModel: string | null | undefined): string {
@@ -520,6 +521,9 @@ export class AgentRuntime {
             latencyMs: Date.now() - startedAt,
           });
           conversationRepository.incrementMessageCount(opts.conversationId);
+
+          // 异步生成会话摘要（不阻塞响应，失败静默）
+          void summaryService.generateIfNeeded(opts.conversationId, opts.tenantId);
 
           const latencyMs = Date.now() - startedAt;
           const costCny = tracer.finish(

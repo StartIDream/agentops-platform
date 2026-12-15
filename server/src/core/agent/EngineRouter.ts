@@ -5,6 +5,7 @@ import { conversationRepository } from '../../db/repositories/ConversationReposi
 import { outboundTraceparent } from '../../observability/otel.js';
 import { ok, fail } from '../../utils/response.js';
 import type { StreamEvent, Usage } from '../../types/index.js';
+import { summaryService } from './SummaryService.js';
 
 export interface ProxyOptions {
   conversationId: string;
@@ -151,6 +152,8 @@ export class EngineRouter {
           status: 'done',
         });
         conversationRepository.incrementMessageCount(opts.conversationId);
+        // 异步生成会话摘要（不阻塞响应，失败静默）
+        void summaryService.generateIfNeeded(opts.conversationId, opts.tenantId);
       }
     }
 

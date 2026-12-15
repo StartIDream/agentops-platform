@@ -63,15 +63,20 @@ function goldenCase(
   expectedOutput: string,
   index: number,
   expectedToolCalls?: string[],
+  expectedCitations?: string[],
 ): CaseInput {
   return {
     inputText,
     expectedOutput,
     ...(expectedToolCalls ? { expectedToolCalls } : {}),
+    ...(expectedCitations ? { expectedCitations } : {}),
     tags: [category, 'golden'],
     difficulty: index % 5 === 0 ? 'hard' : index % 2 === 0 ? 'easy' : 'medium',
   };
 }
+
+/** 知识类用例应引用的文档名（与种子知识库 doc_faq_seed 的 documentName 一致）。 */
+const EXPECTED_CITATION_DOC = '售后 FAQ 手册';
 
 // 五类各 20 条，合计 100 条。预期与 Mock LLM / RAG 的确定性降级输出一致。
 const DEMO_CASES: CaseInput[] = [
@@ -207,6 +212,8 @@ const DEMO_CASES: CaseInput[] = [
       `第一轮：我想了解${topic}。第二轮：${question}`,
       expectedOutput,
       index,
+      undefined,
+      [EXPECTED_CITATION_DOC],
     ),
   ),
 ];

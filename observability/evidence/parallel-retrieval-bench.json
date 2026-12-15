@@ -1,0 +1,10 @@
+{
+  "iterations": 200,
+  "simulated_retriever_latency_ms": 12,
+  "serial_p95_ms": 26.913,
+  "parallel_p95_ms": 14.943,
+  "p95_speedup": 1.8,
+  "note": "方法级微基准：两个各 sleep 12ms 的模拟 retriever，CompletableFuture 并行 vs 串行；非端到端 RAG（需真实语料/向量库）",
+  "source": "platform-service/platform-common/target/surefire-reports/TEST-com.agentops.common.concurrency.ParallelRetrievalBenchIT.xml (ParallelRetrievalBenchIT, Tests run: 1, Failures: 0)",
+  "test_command": "mvn -pl platform-common -am test -Dtest=ParallelRetrievalBenchIT -Dsurefire.failIfNoSpecifiedTests=false"
+}
