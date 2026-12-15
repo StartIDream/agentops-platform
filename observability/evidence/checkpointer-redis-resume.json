@@ -1,0 +1,23 @@
+{
+  "generated_at": "2026-12-15T04:09:48.366098+00:00",
+  "redis_url": "redis://127.0.0.1:6379/1",
+  "thread_id": "verify_resume_da2c5928",
+  "instance_a": {
+    "checkpoint_readable_from_redis": true,
+    "interrupted_before_human": true,
+    "next_nodes": [
+      "human"
+    ]
+  },
+  "instance_b_after_restart": {
+    "checkpointer": "new RedisSaver instance on same Redis",
+    "next_nodes_before_resume": [
+      "human"
+    ],
+    "messages_before_resume": 2,
+    "messages_after_resume": 3,
+    "reached_end": true
+  },
+  "passed": true,
+  "note": "验证 RedisSaver 跨实例持久化与 Command(resume) 断点续跑；review session 内存态不在本验证范围"
+}

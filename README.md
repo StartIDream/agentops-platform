@@ -220,7 +220,7 @@ bash observability/scripts/verify-jaeger-e2e.sh
 # Jenkinsfile 各 stage 命令的本机等价执行（无 Jenkins controller）
 bash observability/scripts/verify-jenkins-stages.sh
 
-# Redis checkpointer 断点续跑（需 Redis Stack）
+# Redis checkpointer 断点续跑（需 Redis Stack + REDIS_URL，见 5.3）
 python ai-service/scripts/verify_checkpointer_redis.py
 
 # JVM 40 并发压测
@@ -235,6 +235,7 @@ python platform-service/scripts/bench.py http://127.0.0.1:8099/health 40 20
 | `jvm-bench-40conc.json` | 40 并发 × 20s：72,439 请求、**0 错误**、RPS **3621.9**、P50/P90/**P95 17.51ms**/P99 25.67ms |
 | `jvm-gc-summary.json` / `jvm-gc-bench.log` | 81 次 Young GC、**0 次 Full GC**、平均暂停 1.65ms、P95 3.876ms |
 | `jenkins-stages-local.json` | 5 个 stage 的本机等价命令全部通过；**明确标注「非完整 Jenkins job」** |
+| `checkpointer-redis-resume.json` | Redis Stack 上 **RedisSaver 跨实例断点续跑通过**：实例 A 在 interrupt 点落库，新建的 RedisSaver 实例读到同一 thread 的断点并 `Command(resume)` 续跑到 END；`passed: true` |
 
 `server/reports/` 另有 `eval-latest.json` / `eval-latest.md` / `engine-comparison.md`。
 
@@ -290,7 +291,7 @@ MYSQL_IMAGE=docker.m.daocloud.io/mysql:8.0
 
 **踩坑 2 · ai-service 不要直连 `localhost:8000`**。compose 故意不映射该端口，它只在容器网络内被 `server` 通过服务名访问。验证 Python 链路请走 Node 代理（如 `GET /api/v1/prompts/templates`），而不是宿主机 curl 8000。
 
-**Redis 说明**：`langgraph-checkpoint-redis` 依赖 RediSearch(`FT.*`) 与 RedisJSON(`JSON.SET`)，普通 `redis:7-alpine` 会报 unknown command。若 Redis Stack 镜像拉不下来，配置 `REDIS_URL` 为空即降级为内存 checkpointer，**不影响主功能**，只是断点续跑未闭环（见第 6 节）。
+**Redis 说明**：`langgraph-checkpoint-redis` 依赖 RediSearch(`FT.*`) 与 RedisJSON(`JSON.SET`)，普通 `redis:7-alpine` 会报 unknown command，因此 compose 默认用 Redis Stack 镜像。启用断点续跑需在 `.env` 配置 `REDIS_URL=redis://redis:6379/0`（容器内服务名），启动后 ai-service 日志显示 `checkpointer=redis`；留空则降级内存 checkpointer，**不影响主功能**。跨实例断点续跑已实跑通过，证据见 `observability/evidence/checkpointer-redis-resume.json`。
 
 ### 5.4 数据库与迁移
 
@@ -318,7 +319,7 @@ docker compose logs -f server ai-service
 | LLM-as-Judge | **有真实 LLM 路径，默认降级** | `EvalService.ts` / `judge_chain.py` 在配置真实 Key 时走 LLM 打分（`judgeMode: 'llm'`）；无 Key / Mock 模式下降级为启发式（权重 0.4/0.3/0.2/0.1）。所有评测数字均在 Mock 降级下产出，仅用于同口径前后回归对比，不作绝对质量结论 |
 | 会话摘要自动生成 | **未落地** | `ContextBuilder` 仅读取库中已有摘要并注入上下文，自动摘要生成（原计划 D12）未实现；当前无真实摘要产出链路 |
 | 引用覆盖率口径 | **不可比** | 黄金集未声明 `expected_citations`，Node 侧分母恒 0；已在对比报告中更正原错误解释。需补字段并统一两侧算法 |
-| Redis 断点续跑端到端 | **未闭环** | 代码已修（兼容新旧版 API）、compose 已换 Redis Stack、验证脚本已备；卡在镜像拉取受网络限制，非代码问题 |
+| Redis 断点续跑端到端 | **已闭环**（`checkpointer-redis-resume.json`） | 配置 `REDIS_URL` 指向 Redis Stack 后，实例 A 落库、新实例 B 读断点并 resume 到 END 已实跑通过。留空 `REDIS_URL` 时仍降级内存，属默认配置选择而非功能缺失 |
 | Jenkins 完整流水线 | **未跑完整 job** | 环境无 controller / Sonar / Registry；`verify-jenkins-stages.sh` 逐个真跑了各 stage 命令，证据 `jenkins-stages-local.json` 明确标注边界 |
 | 向量数据库 | **未接入** | 当前 BM25 + 本地哈希向量，见第 3 节选型说明 |
 | 100 并发真实混合检索 / SSE 长连接 | **未测** | 需真实 RAG 语料 + 向量库 + 完整 Agent 链路，见 `platform-service/docs/jvm-tuning.md`「诚实边界」表 |
