@@ -344,4 +344,4 @@ docker compose logs -f server ai-service
 | [`platform-service/docs/schema-mapping.md`](platform-service/docs/schema-mapping.md) | Java 侧表映射 |
 | [`server/reports/engine-comparison.md`](server/reports/engine-comparison.md) | 双引擎对比 + 口径说明 |
 
-在线演示站点由 `.github/workflows/pages.yml` 部署；CI 全绿状态见仓库 Actions。简历/面试引用时建议以「问题 → 方案 → 踩坑 → 证据」为主线叙述，先讲**可观测、可评测、可复现**如何解决，再展开三语言分工。
+在线演示站点由 `.github/workflows/pages.yml` 部署；CI 全绿状态见仓库 Actions。
